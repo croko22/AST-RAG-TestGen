@@ -66,7 +66,7 @@ def used_types(source: str, project_types: set[str]) -> set[str]:
 
 def types_in_context(context: str) -> set[str]:
     """Return the types whose signatures ``PromptBuilder`` included."""
-    return set(re.findall(r"^public (?:class|interface) (\w+)", context, re.MULTILINE))
+    return set(re.findall(r"^// (\w+)$", context, re.MULTILINE))
 
 
 def measure_project(
