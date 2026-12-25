@@ -1,0 +1,12 @@
+{
+  "classes": 100,
+  "eligible_classes": 717,
+  "seed": 2027,
+  "before": {
+    "commit": "e0adca7",
+    "max_dependencies": 5
+  },
+  "after": {
+    "max_dependencies": 30
+  }
+}

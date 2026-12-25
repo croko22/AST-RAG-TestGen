@@ -5,7 +5,7 @@ Last update: 25 December 2026. The plan is in [research/plan-2027.md](research/p
 | Phase | Status |
 | --- | --- |
 | 1. Thesis | In progress. The success claim and literature figures are corrected; the statistics audit ([#27](https://github.com/croko22/AST-RAG-TestGen/issues/27)) is pending |
-| 2. Generator | In progress. Project context ([#26](https://github.com/croko22/AST-RAG-TestGen/issues/26)) and full declarations ([#12](https://github.com/croko22/AST-RAG-TestGen/issues/12)) are ready for review |
+| 2. Generator | In progress. Project context ([#26](https://github.com/croko22/AST-RAG-TestGen/issues/26)) and full declarations ([#12](https://github.com/croko22/AST-RAG-TestGen/issues/12)) are merged. A [before/after run](benchmarks/context-before-after/README.md) of 300 model calls is ready and needs an API key |
 | 3. Setup | Not started |
 | 4. Pilot | Not started |
 | 5. Main run | Not started |

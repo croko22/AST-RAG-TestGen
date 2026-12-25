@@ -99,3 +99,6 @@ pip-cache/
 campaigns/all-models/results/
 benchmark_run.log
 .pi-lens/
+
+# Prompts are rebuilt by scripts/context_experiment.py; classes.csv keeps their hashes
+docs/benchmarks/context-before-after/prompts/
