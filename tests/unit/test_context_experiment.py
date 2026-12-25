@@ -100,6 +100,69 @@ def test_generate_stops_when_every_call_would_fail(experiment, tmp_path, capsys,
     assert str(status) in shown and "secret detail" not in shown
 
 
+def test_settings_can_change_until_a_reply_exists(experiment):
+    module.check_settings(experiment, {"model": "typo"})
+    module.check_settings(experiment, {"model": "right"})
+    module.write_text(module.reply_path(experiment, "after", module.load_cases(experiment)[0]), "")
+
+    module.check_settings(experiment, {"model": "right"})
+    with pytest.raises(SystemExit, match="other settings"):
+        module.check_settings(experiment, {"model": "other"})
+    assert json.loads((experiment / "model.json").read_text()) == {"model": "right"}
+
+
+def test_run_settings_change_with_the_instructions():
+    class Adapter:
+        def __init__(self, rules):
+            self.rules = rules
+
+        def build_system_prompt(self):
+            return self.rules
+
+        def build_user_prompt(self, code, context):
+            return f"{code} {context}"
+
+    def settings(rules):
+        return module.run_settings(type("Client", (), {"adapter": Adapter(rules)})(), "p", "m")
+
+    assert settings("a") == settings("a")
+    assert settings("a")["instructions_sha256"] != settings("b")["instructions_sha256"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["evaluate", "--limit", "2"], ["prepare", "--arms", "after"], ["generate", "--seed", "1"]],
+)
+def test_options_of_another_step_are_rejected(arguments, tmp_path, capsys):
+    with pytest.raises(SystemExit) as stop:
+        module.main([*arguments, "--workdir", str(tmp_path), "--output", str(tmp_path)])
+
+    assert stop.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_no_summary_is_written_when_a_test_could_not_be_measured(
+    monkeypatch, experiment, tmp_path, capsys
+):
+    for arm in module.ARMS:
+        for case in module.load_cases(experiment):
+            module.write_text(module.reply_path(experiment, arm, case), TEST_REPLY)
+    outcome = {"status": "ok", "errors": 0, "first_error": ""}
+    monkeypatch.setattr(module.compile_rate, "test_libraries_classpath", lambda workdir: "")
+    monkeypatch.setattr(module.compile_rate, "prepare_project", lambda project, workdir: "")
+    monkeypatch.setattr(module.compile_rate, "compile_test", lambda test, classpath: outcome)
+    command = ["evaluate", "--workdir", str(tmp_path), "--output", str(experiment)]
+
+    assert module.main(command) == 0
+    assert (experiment / "summary.json").exists()
+
+    outcome["status"] = module.compile_rate.NOT_MEASURED
+    assert module.main(command) == 1
+    assert not (experiment / "summary.json").exists()
+    assert (experiment / "per-test.csv").exists()
+    assert "12 tests could not be measured" in capsys.readouterr().err
+
+
 def test_create_client_needs_a_key(monkeypatch):
     import llm.client_new
 

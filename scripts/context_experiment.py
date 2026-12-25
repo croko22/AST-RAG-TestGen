@@ -311,18 +311,26 @@ def create_client(provider: str, model: str):
     return LLMClient(config)
 
 
-def check_model(root: Path, provider: str, model: str) -> None:
-    """Record the model on the first run and refuse to mix two models."""
-    used = {
+def run_settings(client, provider: str, model: str) -> dict:
+    """Describe everything that shapes a reply, apart from the frozen prompts."""
+    # The marks show where the class and its context go, so their position counts too.
+    instructions = client.adapter.build_user_prompt("<code>", "<context>")
+    return {
         "provider": provider,
         "model": model,
         "temperature": TEMPERATURE,
         "max_tokens": MAX_TOKENS,
+        "instructions_sha256": digest(client.adapter.build_system_prompt(), instructions),
     }
+
+
+def check_settings(root: Path, settings: dict) -> None:
+    """Record the settings, and refuse to add replies made with different ones."""
     path = root / "model.json"
-    if path.exists() and json.loads(path.read_text(encoding="utf-8")) != used:
+    has_replies = any((root / "replies").rglob("*.txt"))
+    if has_replies and json.loads(path.read_text(encoding="utf-8")) != settings:
         raise SystemExit(f"The saved replies used other settings. See {path}.")
-    write_text(path, json.dumps(used, indent=2) + "\n")
+    write_text(path, json.dumps(settings, indent=2) + "\n")
 
 
 # --- evaluate ---
@@ -416,21 +424,28 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("step", choices=["prepare", "generate", "evaluate"])
-    parser.add_argument("--workdir", type=Path, required=True, help="Folder for clones and builds.")
-    parser.add_argument("--output", type=Path, default=EXPERIMENT_DIR)
-    parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
-    parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--size", type=int, default=SAMPLE_SIZE, help="Classes to sample.")
-    parser.add_argument("--seed", type=int, default=SEED)
-    parser.add_argument("--provider", default=PROVIDER)
-    parser.add_argument("--model", default=MODEL)
-    parser.add_argument("--limit", type=int, help="Generate only for the first N classes.")
-    parser.add_argument(
+    steps = parser.add_subparsers(dest="step", required=True)
+    prepare_step = steps.add_parser("prepare", help="Sample classes and freeze their prompts.")
+    prepare_step.add_argument("--size", type=int, default=SAMPLE_SIZE, help="Classes to sample.")
+    prepare_step.add_argument("--seed", type=int, default=SEED)
+
+    generate_step = steps.add_parser("generate", help="Ask the model for the missing replies.")
+    generate_step.add_argument("--provider", default=PROVIDER)
+    generate_step.add_argument("--model", default=MODEL)
+    generate_step.add_argument("--limit", type=int, help="Use only the first N classes.")
+
+    evaluate_step = steps.add_parser("evaluate", help="Compile the replies and compare the arms.")
+    evaluate_step.add_argument(
         "--missing-as-failure",
         action="store_true",
         help="Count replies the service never returned as failures instead of stopping.",
     )
+    for step in (prepare_step, generate_step, evaluate_step):
+        step.add_argument("--workdir", type=Path, required=True, help="Folder for the projects.")
+        step.add_argument("--output", type=Path, default=EXPERIMENT_DIR)
+    for step in (generate_step, evaluate_step):
+        step.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
+        step.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     workdir, root = args.workdir.resolve(), args.output.resolve()
 
@@ -449,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.step == "generate":
         client = create_client(args.provider, args.model)
-        check_model(root, args.provider, args.model)
+        check_settings(root, run_settings(client, args.provider, args.model))
         missing = generate(root, workdir, client, args.arms, args.jobs, args.limit)
         print(f"{missing} replies missing." if missing else "All replies saved.")
         return 1 if missing else 0
@@ -461,15 +476,18 @@ def main(argv: list[str] | None = None) -> int:
     }
     rows = evaluate(root, classpaths, args.arms, args.jobs, args.missing_as_failure)
     compile_rate.write_csv(root / "per-test.csv", rows)
+    # An unmeasured test is not a failed one, so rates that include it would be wrong.
+    unmeasured = sum(row["status"] == compile_rate.NOT_MEASURED for row in rows)
+    if unmeasured:
+        (root / "summary.json").unlink(missing_ok=True)
+        print(f"{unmeasured} tests could not be measured. No summary written.", file=sys.stderr)
+        return 1
     pairs = [(a, b) for i, a in enumerate(args.arms) for b in args.arms[i + 1 :]]
     summary = [compare(rows, a, b, version) for version in VERSIONS for a, b in pairs]
     write_text(root / "summary.json", json.dumps(summary, indent=2) + "\n")
     for result in summary:
         print(json.dumps(result))
-    unmeasured = sum(row["status"] == compile_rate.NOT_MEASURED for row in rows)
-    if unmeasured:
-        print(f"{unmeasured} tests could not be measured.", file=sys.stderr)
-    return 1 if unmeasured else 0
+    return 0
 
 
 if __name__ == "__main__":

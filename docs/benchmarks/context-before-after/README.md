@@ -25,7 +25,8 @@ python scripts/context_experiment.py evaluate --workdir $W            # no model
 ```
 
 - After `prepare`, `git diff` must show no change in `classes.csv`. That file has the hash of each prompt.
-- `generate` can be stopped and repeated. It only asks for missing replies.
+- `generate` can be stopped and repeated. It only asks for missing replies, and refuses to mix models, settings or instructions.
+- `evaluate` writes no summary if a test could not be measured. Run it again in that case.
 - The full run reads about 1.1 million tokens and writes at most 1.2 million.
 - In June, projects averaged between 12 and 139 seconds per call. At that speed, four calls at a time need between 15 minutes and 3 hours.
 
