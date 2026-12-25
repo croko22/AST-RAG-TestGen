@@ -28,6 +28,7 @@ class GenerationResult:
     compile_errors: list[str] = field(default_factory=list)
     final_status: str = "unknown"
     output_fixes: list[str] = field(default_factory=list)
+    omitted_dependencies: list[str] = field(default_factory=list)
 
 
 def generate_test_for_file(
@@ -157,6 +158,7 @@ def generate_test_for_file(
         compile_errors=compile_errors,
         final_status=final_status,
         output_fixes=output_fixes,
+        omitted_dependencies=[dep.name for dep in dependency_context[max_dependencies:]],
     )
 
 

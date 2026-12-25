@@ -32,12 +32,18 @@ code_under_test = parsed.content  # FULL file content
 
 ### 2. Resolve Dependencies
 
-`DependencyResolver.resolve_class_dependencies()` returns the project classes named in the
-imports, fields and method signatures of the class under test, then the classes those refer to,
-up to `max_depth` hops (default 2). The generator resolves them once and passes them in.
+`DependencyResolver.resolve_class_dependencies()` returns the project classes used by the class
+under test, then the classes those refer to, up to `max_depth` hops (default 2). The generator
+resolves them once and passes them in.
 
-The order is fixed: nearest classes first, then source order. The same project always gives the
-same prompt.
+The order is fixed, so the same project always gives the same prompt:
+
+1. Types in the class header, fields and method signatures
+2. Types used only inside method bodies
+3. Imports that the code does not use by name, such as static imports
+4. Types in the header, fields and signatures of the classes above
+
+Within each group, source order is kept.
 
 ### 3. Truncate
 
@@ -45,7 +51,8 @@ same prompt.
 lines = [format_signatures(d) for d in dependencies[:max_dependencies]]
 ```
 
-The farthest classes are dropped first, and a final comment says how many were left out. If the
+The last classes are dropped first, and a final comment says how many were left out.
+`GenerationResult.omitted_dependencies` has their names. If the
 direct dependencies already fill `max_dependencies`, no second-order class reaches the prompt.
 
 ### 4. Format Method Signatures

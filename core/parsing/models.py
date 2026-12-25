@@ -70,6 +70,10 @@ class ParsedJavaClass:
     is_interface: bool = False
     is_abstract: bool = False
     file_path: str = ""
+    # Simple names in source order, without repeats. ``declared_types`` appear in the
+    # header, fields and signatures; ``body_types`` only inside method bodies.
+    declared_types: list[str] = field(default_factory=list)
+    body_types: list[str] = field(default_factory=list)
 
     @property
     def reftest_eligible_methods(self) -> list[MethodSignature]:

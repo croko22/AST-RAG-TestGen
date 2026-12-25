@@ -1,0 +1,8 @@
+project,classes,classes_using_project_types,classes_with_no_context,same_package_types,same_package_in_prompt,other_package_types,other_package_in_prompt,over_limit,not_resolved,classes_without_source
+commons-cli,14,12,0,49,36,0,0,13,0,0
+commons-collections4,337,296,4,382,337,649,438,234,22,0
+ice4j,161,146,0,402,248,481,212,417,6,1
+jsoup,80,73,1,195,133,305,145,213,9,2
+morel,134,114,1,387,228,574,185,531,17,2
+rtree,85,76,9,141,98,275,142,150,26,1
+TOTAL,811,717,15,1556,1080,2284,1122,1558,80,6

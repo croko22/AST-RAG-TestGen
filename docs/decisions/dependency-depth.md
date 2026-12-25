@@ -1,6 +1,6 @@
 # Decision: Depth-Limited Dependency Resolution
 
-> **Status, December 2026:** the recursive result is computed but not added to the prompt, and callers pass `max_dependencies` as `max_depth`. The benchmark therefore did not test a depth of 2. See [#26](https://github.com/croko22/AST-RAG-TestGen/issues/26).
+> **Status, December 2026:** the current code follows this decision. The June 2026 benchmark did not: the resolved classes were computed and then ignored, so it did not test a depth of 2. See [context coverage](../benchmarks/context-coverage/README.md).
 
 ## Context
 
@@ -64,7 +64,7 @@ def resolve_dependencies(
 | Depth | What's Included | Use Case |
 |-------|-----------------|----------|
 | 0 | Only the class under test | No context |
-| 1 | Direct dependencies (imports, field types) | Basic mocking |
+| 1 | Direct dependencies (every project type the class uses) | Basic mocking |
 | **2** | Direct + one level of indirect dependencies | **Good balance** |
 | 3+ | More indirect dependencies, noise increases | Diminishing returns |
 
@@ -87,9 +87,7 @@ CLI option allows adjustment:
 python main.py service.java project/ --max-deps 5  # Default: 10
 ```
 
-Note: `max_dependencies` in PromptBuilder controls how many resolved deps to include, while `max_depth` controls how deep to resolve. Until December 2026 the generator passed
-`max_dependencies` as the depth and then ignored the resolved classes, so results saved before that
-used direct dependencies only.
+Note: `max_dependencies` in PromptBuilder controls how many resolved deps to include, while `max_depth` controls how deep to resolve.
 
 ## Trade-offs
 

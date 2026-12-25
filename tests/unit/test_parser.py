@@ -183,3 +183,63 @@ def test_single_segment_package_and_wildcard_import_are_parsed():
 
     assert parsed.package == "app"
     assert parsed.imports == ["dep", "java.util.List"]
+
+
+class TestTypeDeclarations:
+    """Every kind of top-level type is found under its own name."""
+
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            "public enum Color { RED, GREEN }",
+            "public record Color(int code) {}",
+            "public @interface Color {}",
+        ],
+    )
+    def test_name_is_not_taken_from_the_last_import(self, declaration):
+        source = f"package app;\nimport dep.Helper;\n{declaration}"
+
+        assert JavaParser().parse_content(source).name == "Color"
+
+    def test_enum_methods_and_fields_are_extracted(self):
+        source = (
+            "package app;\npublic enum Color {\n  RED(1);\n  private final int code;\n"
+            "  Color(int code) { this.code = code; }\n  public int code() { return code; }\n}"
+        )
+
+        parsed = JavaParser().parse_content(source)
+
+        assert [method.name for method in parsed.methods] == ["code"]
+        assert [field.type for field in parsed.fields] == ["int"]
+
+    def test_unknown_file_is_not_named_after_an_import(self):
+        assert JavaParser().parse_content("package app;\nimport dep.Helper;").name == "Unknown"
+
+
+class TestReferencedTypes:
+    SOURCE = """package app;
+import dep.Imported;
+/** See Documented. */
+public class Target extends Base<Item> implements Port {
+    private Field field;
+    Target(Seed seed) { this.field = seed.build(Local.class); }
+    public Output run(Input in) {
+        // Commented
+        String text = "Quoted";
+        Created value = new Created();
+        return Factory.make(value).with(Constants.LIMIT, Mapper::map);
+    }
+}"""
+
+    def test_declared_types_come_from_everything_outside_bodies(self):
+        parsed = JavaParser().parse_content(self.SOURCE)
+
+        assert parsed.declared_types == [
+            "Base", "Item", "Port", "Field", "Seed", "Output", "Input",
+        ]  # fmt: skip
+
+    def test_body_types_exclude_declared_types_comments_and_strings(self):
+        parsed = JavaParser().parse_content(self.SOURCE)
+
+        project_like = [name for name in parsed.body_types if name not in ("String", "LIMIT")]
+        assert project_like == ["Local", "Created", "Factory", "Constants", "Mapper"]

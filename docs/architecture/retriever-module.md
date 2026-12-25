@@ -46,8 +46,8 @@ class DependencyResolver:
 **For prompts**, use `resolve_class_dependencies()`. It starts from the class under test, leaves
 that class out, and returns the nearest classes first:
 ```
-Depth 1: Direct dependencies (imports, fields, parameters, return types)
-Depth 2: Dependencies of those dependencies
+Depth 1: Every project type the class uses, in its declarations first and then in method bodies
+Depth 2: Types in the declarations of those classes (their bodies are not in the prompt)
 ```
 
 `resolve_dependencies()` starts from a class name and counts that class as depth 0.
@@ -86,4 +86,5 @@ print(signatures)
 - Files that cannot be parsed are silently skipped
 - Class name lookup is case-sensitive
 - Unresolvable dependencies don't block the process (return None)
-- Wildcard imports cannot be resolved to specific files
+- Wildcard imports are resolved by looking for the type in the imported package
+- Classes written with their full package name inside the code are not resolved

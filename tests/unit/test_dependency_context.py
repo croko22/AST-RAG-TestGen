@@ -188,3 +188,90 @@ class TestSelection:
         _write(tmp_path, "app.Right", "public class Right { Left left; }")
 
         assert _headers(self._context(tmp_path, target, max_depth=5)) == ["Right"]
+
+    def test_supertypes_in_the_same_package_are_included(self, tmp_path):
+        _write(tmp_path, "app.Base", "public class Base {}")
+        _write(tmp_path, "app.Port", "public interface Port {}")
+        target = _write(
+            tmp_path, "app.Target", "public class Target extends Base implements Port {}"
+        )
+
+        assert _headers(self._context(tmp_path, target)) == ["Base", "Port"]
+
+    def test_types_used_only_in_method_bodies_come_after_declared_types(self, tmp_path):
+        for name in ("Created", "Factory", "Input"):
+            _write(tmp_path, f"app.{name}", f"public class {name} {{}}")
+        target = _write(
+            tmp_path,
+            "app.Target",
+            "public class Target { void a() { new Created(); Factory.make(); } void b(Input in) {} }",
+        )
+
+        assert _headers(self._context(tmp_path, target)) == ["Input", "Created", "Factory"]
+
+    def test_used_types_come_before_imports_that_are_only_mentioned(self, tmp_path):
+        _write(tmp_path, "dep.OnlyInJavadoc", "public class OnlyInJavadoc {}")
+        _write(tmp_path, "app.Input", "public class Input {}")
+        target = _write(
+            tmp_path,
+            "app.Target",
+            "import dep.OnlyInJavadoc;\npublic class Target { void run(Input in) {} }",
+        )
+
+        assert _headers(self._context(tmp_path, target)) == ["Input", "OnlyInJavadoc"]
+
+    def test_body_types_of_a_dependency_are_not_followed(self, tmp_path):
+        _write(tmp_path, "app.Hidden", "public class Hidden {}")
+        _write(tmp_path, "app.Shown", "public class Shown {}")
+        _write(
+            tmp_path,
+            "app.Helper",
+            "public class Helper { public Shown get() { new Hidden(); return null; } }",
+        )
+        target = _write(tmp_path, "app.Target", "public class Target { Helper helper; }")
+
+        assert _headers(self._context(tmp_path, target)) == ["Helper", "Shown"]
+
+    def test_enum_in_the_same_package_is_included(self, tmp_path):
+        _write(tmp_path, "app.Color", "import java.util.List;\npublic enum Color { RED }")
+        target = _write(tmp_path, "app.Target", "public class Target { Color color; }")
+
+        assert _headers(self._context(tmp_path, target)) == ["Color"]
+
+
+class TestImportsOfMembers:
+    """``a.Outer.Inner`` and ``a.Outer.method`` live in the file of ``a.Outer``."""
+
+    @pytest.mark.parametrize(
+        "statement", ["import static util.Texts.trim;", "import util.Texts.Mode;"]
+    )
+    def test_import_of_a_member_brings_its_class(self, tmp_path, statement):
+        target = _write(tmp_path, "app.Service", f"{statement}\npublic class Service {{ }}")
+        _write(tmp_path, "util.Texts", "public class Texts { }")
+
+        retriever = JavaFileRetriever(str(tmp_path))
+        builder = PromptBuilder(retriever, DependencyResolver(retriever))
+        _, context = builder.build_prompt(str(target))
+
+        assert _headers(context) == ["Texts"]
+
+    def test_nested_type_of_a_library_is_not_a_project_class(self, tmp_path):
+        target = _write(
+            tmp_path,
+            "app.Service",
+            "import java.util.Map.Entry;\npublic class Service { Entry e; }",
+        )
+        _write(tmp_path, "app.Entry", "public class Entry { }")
+        _write(tmp_path, "app.Map", "public class Map { }")
+
+        retriever = JavaFileRetriever(str(tmp_path))
+        builder = PromptBuilder(retriever, DependencyResolver(retriever))
+        _, context = builder.build_prompt(str(target))
+
+        assert _headers(context) == []
+
+
+def test_dependencies_over_the_limit_are_reported_by_name(chain, tmp_path):
+    result = _generate(chain, tmp_path, _RecordingClient(), max_dependencies=1)
+
+    assert result.omitted_dependencies == ["Entity"]

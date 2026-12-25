@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,8 +13,6 @@ from core.parsing.scanner import JavaFileScanner
 from rag.models import RetrievalResult
 
 logger = logging.getLogger(__name__)
-
-_TYPE_NAME = re.compile(r"\b[A-Z]\w*")
 
 
 def _compute_ast_scores(
@@ -249,9 +246,11 @@ class DependencyResolver:
     ) -> list[ParsedJavaClass]:
         """Return the project classes a class refers to, nearest first.
 
-        Depth 1 holds the classes named in its imports, fields and method
-        signatures, depth 2 the classes those refer to, and so on. Within a class,
-        source order is kept, so the result does not change between processes.
+        Depth 1 starts with the classes in its header, fields and signatures, then
+        those used only in method bodies, then imports that are not used in code.
+        Depth 2 holds the classes named in the declarations of depth 1, and so on:
+        the prompt shows no bodies of dependencies, so their types are not followed.
+        Source order is kept, so the result does not change between processes.
         Types from outside the project are skipped.
         """
         seen = {Path(parsed_class.file_path).resolve()}
@@ -261,7 +260,10 @@ class DependencyResolver:
         for _ in range(max_depth):
             next_level: list[ParsedJavaClass] = []
             for owner in level:
-                for file_path in self._referenced_files(owner):
+                names = list(owner.declared_types)
+                if owner is parsed_class:
+                    names += [*owner.body_types, *owner.imports]
+                for file_path in self._project_files(names, owner):
                     key = Path(file_path).resolve()
                     if key in seen:
                         continue
@@ -274,20 +276,21 @@ class DependencyResolver:
 
         return result
 
-    def _referenced_files(self, parsed: ParsedJavaClass) -> list[str]:
-        """Project files a class names, in source order and possibly repeated."""
-        type_texts = [field.type for field in parsed.fields]
-        for method in parsed.methods:
-            type_texts.append(method.return_type)
-            type_texts.extend(param_type for param_type, _ in method.parameters)
-        type_names = [name for text in type_texts for name in _TYPE_NAME.findall(text)]
-
-        candidates = [
-            *parsed.imports,
-            *(self._qualify(name, parsed) for name in type_names),
-        ]
-        files = (self.retriever.find_file_by_class_name(name) for name in candidates if name)
+    def _project_files(self, names: list[str], owner: ParsedJavaClass) -> list[str]:
+        """Project files for the given names, as ``owner`` would resolve them."""
+        qualified = (name if "." in name else self._qualify(name, owner) for name in names)
+        files = (self._file_declaring(name) for name in qualified if name)
         return [file_path for file_path in files if file_path]
+
+    def _file_declaring(self, qualified_name: str) -> str | None:
+        """Find the file of ``a.Outer`` for ``a.Outer``, ``a.Outer.Inner`` or ``a.Outer.method``."""
+        while "." in qualified_name:
+            file_path = self.retriever.find_file_by_class_name(qualified_name)
+            if file_path:
+                return file_path
+            qualified_name = qualified_name.rpartition(".")[0]
+        # Only reached for classes in the default package.
+        return self.retriever.find_file_by_class_name(qualified_name)
 
     def _qualify(self, type_name: str, parsed: ParsedJavaClass) -> str | None:
         """Resolve a simple type name the way Java does.
