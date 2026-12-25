@@ -105,11 +105,11 @@ The real pipeline is:
 
 ### Post-Processing (`postproc/`)
 
-7. **Post-Processing** (`postproc/`): Validation and quality assessment
-- `validate_compilation`: Compile generated tests
-- `run_tests`: Execute tests and capture results
+7. **Post-Processing** (`postproc/`): Quality, diagnostics and coverage parsing
 - `parse_coverage`: JaCoCo XML parsing (LINE + BRANCH coverage)
+- `parse_javac_diagnostics`: Structured compiler diagnostics for repair feedback
 - `assess_test_quality`: Heuristic quality scoring (assertions, triviality, diversity)
+- Compiling and running generated tests lives in `benchmark/evaluator.py` (`evaluate_test_file`), shared by the benchmark runner and the MCP server
 
 ## Configuration
 
@@ -191,7 +191,9 @@ rag/ # RAG pipeline
 └── retriever.py # Hybrid retrieval (vector + AST)
 
 postproc/ # Post-processing
-├── validator.py # Compile, run tests, JaCoCo coverage
+├── coverage.py # JaCoCo XML parsing
+├── diagnostics.py # Structured javac diagnostics
+├── pit_parser.py # PIT mutation report parsing
 └── quality.py # Quality heuristics (assertions, triviality, diversity)
 
 mcp_server/ # MCP server for editor/IDE

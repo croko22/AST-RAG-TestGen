@@ -225,44 +225,52 @@ def _handle_coverage_suggestions(
 
     app_config = config or get_config()
 
-    from postproc.quality import assess_test_quality
+    from benchmark.evaluator import EvaluationCommands, evaluate_test_file
 
-    test_code = test_path.read_text(encoding="utf-8")
-    quality = assess_test_quality(test_code, app_config.postproc.quality_threshold)
+    postproc = app_config.postproc
+    test_enabled = bool(postproc.auto_run and postproc.test_cmd)
+    commands = EvaluationCommands(
+        compile_cmd=postproc.compile_cmd
+        if postproc.auto_compile and postproc.compile_cmd
+        else None,
+        test_cmd=postproc.test_cmd if test_enabled else None,
+        coverage_cmd=postproc.coverage_cmd if test_enabled and postproc.coverage_cmd else None,
+    )
+    evaluation = evaluate_test_file(
+        test_path,
+        project_path,
+        commands,
+        quality_threshold=postproc.quality_threshold,
+    )
+    quality = evaluation.quality
 
     compile_result = None
-    test_result = None
-    coverage_result = None
-
-    if app_config.postproc.auto_compile and app_config.postproc.compile_cmd:
-        from postproc.validator import validate_compilation
-
-        cr = validate_compilation(
-            test_path,
-            Path(project_path),
-            app_config.postproc.compile_cmd,
-        )
+    if evaluation.compile is not None:
         compile_result = {
-            "success": cr.success,
-            "errors": cr.errors,
-            "warnings": cr.warnings,
+            "success": evaluation.compile.success,
+            "errors": evaluation.compile.errors,
+            "warnings": evaluation.compile.warnings,
         }
 
-    if app_config.postproc.auto_run and app_config.postproc.test_cmd:
-        from postproc.validator import run_tests
-
-        tr = run_tests(
-            test_path,
-            Path(project_path),
-            app_config.postproc.test_cmd,
-        )
+    test_result = None
+    if evaluation.test_run is not None:
         test_result = {
-            "success": tr.success,
-            "passed": tr.passed,
-            "failed": tr.failed,
-            "errors": tr.errors,
-            "test_count": tr.test_count,
+            "success": evaluation.test_run.success,
+            "passed": evaluation.test_run.passed,
+            "failed": evaluation.test_run.failed,
+            "errors": evaluation.test_run.errors,
+            "test_count": evaluation.test_run.test_count,
         }
+
+    coverage_reason = evaluation.coverage.reason
+    if evaluation.coverage.line_pct is None and coverage_reason is None:
+        coverage_reason = evaluation.failure_type or "coverage_unavailable"
+    coverage_result = {
+        "line_pct": evaluation.coverage.line_pct,
+        "branch_pct": evaluation.coverage.branch_pct,
+        "source": evaluation.coverage.source,
+        "reason": coverage_reason,
+    }
 
     suggestions: list[str] = []
 

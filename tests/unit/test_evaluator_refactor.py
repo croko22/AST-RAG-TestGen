@@ -47,12 +47,12 @@ class TestExtractCoverageUsesPostproc:
             encoding="utf-8",
         )
 
-        line_pct, branch_pct, source, reason = _extract_coverage(tmp_path, "")
+        coverage = _extract_coverage(tmp_path, "")
 
-        assert line_pct == pytest.approx(90.0)
-        assert branch_pct == pytest.approx(75.0)
-        assert source == "jacoco_xml"
-        assert reason is None
+        assert coverage.line_pct == pytest.approx(90.0)
+        assert coverage.branch_pct == pytest.approx(75.0)
+        assert coverage.source == "jacoco_xml"
+        assert coverage.reason is None
 
     def test_branch_coverage_none_when_missing(self, tmp_path):
         jacoco_dir = tmp_path / "target" / "site" / "jacoco"
@@ -62,23 +62,23 @@ class TestExtractCoverageUsesPostproc:
             encoding="utf-8",
         )
 
-        _, branch_pct, _, _ = _extract_coverage(tmp_path, "")
+        coverage = _extract_coverage(tmp_path, "")
 
-        assert branch_pct is None
+        assert coverage.branch_pct is None
 
     def test_stdout_fallback_no_branch(self, tmp_path):
-        line_pct, branch_pct, source, _ = _extract_coverage(tmp_path, "Coverage: 65.3%")
+        coverage = _extract_coverage(tmp_path, "Coverage: 65.3%")
 
-        assert line_pct == pytest.approx(65.3)
-        assert branch_pct is None
-        assert source == "stdout_regex"
+        assert coverage.line_pct == pytest.approx(65.3)
+        assert coverage.branch_pct is None
+        assert coverage.source == "stdout_regex"
 
     def test_no_coverage_available(self, tmp_path):
-        line_pct, branch_pct, _, reason = _extract_coverage(tmp_path, "")
+        coverage = _extract_coverage(tmp_path, "")
 
-        assert line_pct is None
-        assert branch_pct is None
-        assert reason == "coverage_unavailable"
+        assert coverage.line_pct is None
+        assert coverage.branch_pct is None
+        assert coverage.reason == "coverage_unavailable"
 
 
 class TestFindJacocoXml:

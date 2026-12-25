@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Evaluate generated tests through one path: `evaluate_test_file` in `benchmark/evaluator.py`
+  serves both the benchmark runner and the MCP `coverage_suggestions` tool, which now reports
+  line and branch coverage (or an explicit reason) instead of `null`; `postproc/validator.py`
+  and the substring output classifier are removed
 - Generate through one pipeline with injected collaborators: each file is parsed once, the
   prompt is assembled from the parsed class and its resolved dependencies, `RAGConfig` is the
   only RAG setting (built from the app config), and the unused metainfo/reftest flags are gone
