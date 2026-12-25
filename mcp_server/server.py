@@ -115,7 +115,9 @@ def _handle_generate_tests(
     effective_model = model or app_config.llm.model
 
     from orchestration.generator import generate_test_for_file
+    from rag.pipeline import RAGConfig
 
+    rag_config = RAGConfig.from_app_config(app_config, alpha=alpha) if rag_enabled else None
     result = generate_test_for_file(
         java_file_path=java_file,
         java_project_path=project_path,
@@ -123,15 +125,7 @@ def _handle_generate_tests(
         max_dependencies=app_config.java.max_dependencies,
         llm_provider=effective_provider,
         llm_model=effective_model,
-        rag_enabled=rag_enabled,
-        rag_config={
-            "alpha": alpha,
-            "embedding_model": app_config.rag.embedding_model,
-            "chroma_persist_dir": app_config.rag.chroma_persist_dir,
-            "max_context_tokens": app_config.rag.max_context_tokens,
-            "retrieval_top_k": app_config.rag.retrieval_top_k,
-        },
-        retrieval_strategy=app_config.rag.retrieval_strategy if rag_enabled else "ast",
+        rag_config=rag_config,
     )
 
     return {

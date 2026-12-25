@@ -4,8 +4,6 @@ import pytest
 
 pytestmark = pytest.mark.slow
 
-from unittest.mock import patch
-
 import pytest
 
 from core.prompt_builder import PromptBuilder
@@ -124,16 +122,20 @@ verify(usuarioRepository).save(u);
 
         from orchestration.generator import generate_test_for_file
 
-        with patch("orchestration.generator._generate_test_with_llm", return_value=mock_test_code):
-            with tempfile.TemporaryDirectory() as output_dir:
-                result = generate_test_for_file(
-                    java_file_path=service_file,
-                    java_project_path=mock_java_project,
-                    output_dir=output_dir,
-                    max_dependencies=5,
-                    llm_provider="anthropic",
-                    llm_model="test-model",
-                )
+        class StubLLM:
+            def generate_test(self, code_under_test: str, dependency_context: str) -> str:
+                return mock_test_code
+
+        with tempfile.TemporaryDirectory() as output_dir:
+            result = generate_test_for_file(
+                java_file_path=service_file,
+                java_project_path=mock_java_project,
+                output_dir=output_dir,
+                max_dependencies=5,
+                llm_provider="anthropic",
+                llm_model="test-model",
+                llm_client=StubLLM(),
+            )
 
         test_code = result.test_code if hasattr(result, "test_code") else result
         assert "UsuarioServiceTest" in test_code

@@ -1,81 +1,98 @@
-"""Unit tests for feedback/repair plumbing in orchestration/generator.py.
+"""Tests for feedback plumbing in the generation pipeline.
 
-The generator now performs a single LLM call. Compile-driven retries live in
-the benchmark runner; the generator only needs to forward the feedback text it
-receives into the prompt.
+The generator performs a single LLM call. Compile-driven retries live in the
+benchmark runner; the pipeline only forwards the feedback text it receives into
+the prompt.
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
+from core.parsing.models import ParsedJavaClass
+from orchestration.generator import GenerationPipeline, generate_test_for_file
 
-from orchestration.generator import generate_test_for_file
-
-
-@pytest.fixture
-def mock_output():
-    with patch("orchestration.generator.get_output") as mock_get:
-        out = MagicMock()
-        mock_get.return_value = out
-        yield out
+REPLY = "public class ServiceTest {}"
 
 
-@pytest.fixture
-def mock_parsed():
-    p = MagicMock()
-    p.name = "Service"
-    p.content = "public class Service { public String getData() { return null; } }"
-    p.file_path = "/mock/Service.java"
-    p.dependencies = []
-    p.imports = []
-    p.fields = []
-    p.methods = []
-    p.package = None
-    return p
+class FakeOutput:
+    def print_info(self, message: str) -> None:
+        pass
+
+    def print_success(self, message: str) -> None:
+        pass
+
+
+class FakeParser:
+    def __init__(self, parsed: ParsedJavaClass) -> None:
+        self.parsed = parsed
+
+    def parse_file(self, path: str) -> ParsedJavaClass:
+        return self.parsed
+
+
+class EmptyResolver:
+    def resolve_class_dependencies(self, parsed_class, max_depth=2):
+        return []
+
+
+class RecordingLLM:
+    def __init__(self, reply: str = REPLY) -> None:
+        self.reply = reply
+        self.calls: list[tuple[str, str]] = []
+
+    def generate_test(self, code_under_test: str, dependency_context: str) -> str:
+        self.calls.append((code_under_test, dependency_context))
+        return self.reply
+
+
+def _parsed() -> ParsedJavaClass:
+    content = "public class Service { public String getData() { return null; } }"
+    return ParsedJavaClass(name="Service", content=content, file_path="/mock/Service.java")
 
 
 def _run(tmp_path, **kwargs):
-    with (
-        patch("orchestration.generator._parse_java_file", return_value=kwargs.pop("parsed")),
-        patch("orchestration.generator._resolve_dependencies", return_value=[]),
-        patch("orchestration.generator._build_prompt", return_value=("code", "ctx")) as mock_build,
-        patch(
-            "orchestration.generator._generate_test_with_llm",
-            return_value="public class Test {}",
-        ),
-    ):
+    llm = RecordingLLM()
+    GenerationPipeline(
+        parser=FakeParser(_parsed()),
+        resolver=EmptyResolver(),
+        llm_client=llm,
+        output=FakeOutput(),
+    ).generate("/mock/Service.java", str(tmp_path), str(tmp_path / "out"), **kwargs)
+    return llm
+
+
+class TestGeneratorSinglePass:
+    def test_generates_once_without_feedback(self, tmp_path):
+        llm = _run(tmp_path)
+
+        assert len(llm.calls) == 1
+        assert "FEEDBACK DE INTENTO ANTERIOR" not in llm.calls[0][1]
+
+    def test_feedback_context_is_forwarded_to_prompt(self, tmp_path):
+        feedback = "- Foo.java:12: cannot find symbol (symbol: class Bar)"
+
+        llm = _run(tmp_path, feedback_context=feedback)
+
+        assert "FEEDBACK DE INTENTO ANTERIOR" in llm.calls[0][1]
+        assert feedback in llm.calls[0][1]
+
+    def test_legacy_feedback_config_is_ignored(self, tmp_path, monkeypatch):
+        """The old FeedbackLoopConfig must not trigger extra LLM calls."""
+        legacy = MagicMock(max_retries=5, retry_on_compile_fail=True)
+        llm = RecordingLLM()
+        monkeypatch.setattr("orchestration.generator.get_output", lambda: FakeOutput())
+
         result = generate_test_for_file(
             java_file_path="/mock/Service.java",
             java_project_path=str(tmp_path),
             output_dir=str(tmp_path / "out"),
-            **kwargs,
+            feedback_config=legacy,
+            parser=FakeParser(_parsed()),
+            resolver=EmptyResolver(),
+            llm_client=llm,
         )
-    return result, mock_build
-
-
-class TestGeneratorSinglePass:
-    def test_generates_once_without_feedback(self, mock_output, mock_parsed, tmp_path):
-        result, mock_build = _run(tmp_path, parsed=mock_parsed)
 
         assert result.attempt_count == 1
         assert result.final_status == "success"
-        assert mock_build.call_count == 1
-        assert mock_build.call_args[1]["feedback_context"] is None
-
-    def test_feedback_context_is_forwarded_to_prompt(self, mock_output, mock_parsed, tmp_path):
-        feedback = "- Foo.java:12: cannot find symbol (symbol: class Bar)"
-
-        _, mock_build = _run(tmp_path, parsed=mock_parsed, feedback_context=feedback)
-
-        assert mock_build.call_args[1]["feedback_context"] == feedback
-
-    def test_legacy_feedback_config_is_ignored(self, mock_output, mock_parsed, tmp_path):
-        """The old FeedbackLoopConfig must not trigger extra LLM calls."""
-        legacy = MagicMock(max_retries=5, retry_on_compile_fail=True)
-
-        result, mock_build = _run(tmp_path, parsed=mock_parsed, feedback_config=legacy)
-
-        assert result.attempt_count == 1
-        assert mock_build.call_count == 1
+        assert len(llm.calls) == 1

@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
+    from config import AppConfig
     from core.parsing.models import ParsedJavaClass
 
 
@@ -20,6 +21,24 @@ class RAGConfig:
     max_context_tokens: int = 4000
     chroma_persist_dir: str = ".chroma_db"
     embedding_model: str = "all-MiniLM-L6-v2"
+    strategy: Literal["ast", "rag", "hybrid"] = "hybrid"
+
+    @classmethod
+    def from_app_config(cls, app_config: AppConfig, *, alpha: float | None = None) -> RAGConfig:
+        """Build pipeline settings from the application configuration.
+
+        ``alpha`` overrides the configured blend when a caller sets it, as the
+        MCP tool does.
+        """
+        rag = app_config.rag
+        return cls(
+            alpha=rag.alpha if alpha is None else alpha,
+            retrieval_top_k=rag.retrieval_top_k,
+            max_context_tokens=rag.max_context_tokens,
+            chroma_persist_dir=rag.chroma_persist_dir,
+            embedding_model=rag.embedding_model,
+            strategy=rag.retrieval_strategy,
+        )
 
 
 @dataclass(slots=True)
@@ -48,14 +67,15 @@ class RAGPipeline:
         self,
         parsed_class: ParsedJavaClass,
         project_path: str | Path,
-        strategy: str = "hybrid",
+        strategy: str | None = None,
     ) -> RAGResult:
         """Retrieve RAG context for a parsed Java class.
 
         Args:
             parsed_class: Parsed Java class to generate context for.
             project_path: Root path of the Java project.
-            strategy: Retrieval strategy -- 'ast', 'rag', or 'hybrid'.
+            strategy: Retrieval strategy -- 'ast', 'rag', or 'hybrid'. Defaults
+                to ``config.strategy``.
 
         Returns:
             RAGResult with context string and source metadata.
@@ -66,6 +86,7 @@ class RAGPipeline:
         from rag.retriever import HybridRetriever, JavaFileRetriever
 
         project_path = Path(project_path)
+        strategy = self.config.strategy if strategy is None else strategy
 
         if self._chunker is None:
             self._chunker = ASTChunker()

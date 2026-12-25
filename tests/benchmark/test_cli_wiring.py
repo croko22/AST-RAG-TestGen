@@ -91,8 +91,6 @@ class TestBenchmarkModeExecution:
             model="claude-3-5-sonnet-20241022",
             output="./tests_generados",
             max_deps=10,
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 
@@ -166,8 +164,6 @@ class TestLegacyModeBackwardCompatibility:
             model="claude-3-5-sonnet-20241022",
             output="./tests_generados",
             max_deps=10,
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 
@@ -196,8 +192,6 @@ class TestLegacyModeBackwardCompatibility:
             model="gpt-4",
             output="./custom_output",
             max_deps=5,
-            enable_metainfo_db=True,
-            enable_reftest_parity=True,
             print=True,
         )
 
@@ -211,8 +205,6 @@ class TestLegacyModeBackwardCompatibility:
         assert captured_args.model == "gpt-4"
         assert captured_args.output == "./custom_output"
         assert captured_args.max_deps == 5
-        assert captured_args.enable_metainfo_db is True
-        assert captured_args.enable_reftest_parity is True
         assert captured_args.print is True
 
     @patch("cli.legacy.legacy_main")
@@ -235,8 +227,6 @@ class TestLegacyModeBackwardCompatibility:
             model="claude-3-5-sonnet-20241022",
             output="./tests_generados",
             max_deps=10,
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 

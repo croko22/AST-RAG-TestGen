@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.parsing.models import ParsedJavaClass
 
-from core.parsing.outline import outline
+from core.parsing.outline import format_declarations
 from core.parsing.scanner import JavaFileScanner
 from rag.models import RetrievalResult
 
@@ -323,8 +323,4 @@ class DependencyResolver:
 
     def format_signatures(self, parsed: ParsedJavaClass, title: str | None = None) -> str:
         """Render a class as its declarations, without implementation."""
-        lines = [f"// {title or parsed.name}"]
-        if parsed.package:
-            lines += [f"package {parsed.package};", ""]
-        lines += [outline(parsed.content), ""]
-        return "\n".join(lines)
+        return format_declarations(parsed, title=title)

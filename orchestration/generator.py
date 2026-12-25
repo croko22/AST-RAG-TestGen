@@ -1,8 +1,10 @@
 """
 Orchestration layer for test generation.
 
-This module provides the orchestration logic for generating tests,
-separating business logic from CLI concerns.
+A generation parses one Java file, resolves its project dependencies, builds
+the prompt from those objects and asks the model for a test. Collaborators can
+be injected so every step runs on the supplied instances instead of objects
+created behind the caller's back.
 """
 
 from __future__ import annotations
@@ -10,11 +12,16 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, cast
 
 from core.java_output import ensure_package, extract_java_code
-from core.prompt_builder import DEFAULT_MAX_DEPTH
+from core.parsing.models import ParsedJavaClass
+from core.prompt_builder import DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_DEPTH, build_prompt
 from output import get_output
+from rag.pipeline import RAGConfig, RAGPipeline, RAGResult
+
+DEFAULT_LLM_TEMPERATURE = 0.3
+DEFAULT_LLM_MAX_TOKENS = 4096
 
 
 @dataclass(slots=True)
@@ -31,6 +38,176 @@ class GenerationResult:
     omitted_dependencies: list[str] = field(default_factory=list)
 
 
+class GenerationPipeline:
+    """Generate a unit test for one Java file with injected collaborators.
+
+    Each collaborator is optional. A missing one is created with its default
+    only for the step that needs it; a supplied one is used by that step, so a
+    generation never builds a second parser, retriever, resolver, RAG pipeline
+    or LLM client behind the caller's back.
+    """
+
+    def __init__(
+        self,
+        *,
+        parser: Any = None,
+        retriever: Any = None,
+        resolver: Any = None,
+        llm_client: Any = None,
+        rag_pipeline: Any = None,
+        output: Any = None,
+    ) -> None:
+        self._parser = parser
+        self._retriever = retriever
+        self._resolver = resolver
+        self._llm_client = llm_client
+        self._rag_pipeline = rag_pipeline
+        self._output = output
+
+    def generate(
+        self,
+        java_file_path: str,
+        java_project_path: str,
+        output_dir: str,
+        *,
+        max_dependencies: int = 10,
+        llm_provider: str = "anthropic",
+        llm_model: str = "claude-3-5-sonnet-20241022",
+        rag_config: RAGConfig | None = None,
+        feedback_context: str | None = None,
+        max_depth: int = DEFAULT_MAX_DEPTH,
+        add_missing_package: bool = True,
+    ) -> GenerationResult:
+        """Run parse, dependency resolution, prompt assembly and generation."""
+        output = get_output() if self._output is None else self._output
+        timings: dict[str, int] = {}
+
+        t0 = time.perf_counter()
+        output.print_info("[1/4] 📄 Parsing Java file...")
+        parsed_class = self._parse(java_file_path)
+        timings["parse_ms"] = _elapsed_ms(t0)
+
+        t0 = time.perf_counter()
+        output.print_info("[2/4] 🔍 Resolving dependencies...")
+        dependencies = self._resolve_dependencies(parsed_class, java_project_path, max_depth)
+        timings["retrieval_ms"] = _elapsed_ms(t0)
+
+        rag_context: str | None = None
+        context_sources: dict[str, Any] = {}
+        if rag_config is not None:
+            t_rag = time.perf_counter()
+            output.print_info("    📦 Running RAG retrieval...")
+            rag_result = self._retrieve_rag(parsed_class, java_project_path, rag_config)
+            rag_context = rag_result.context
+            context_sources = rag_result.sources
+            timings["retrieval_ms"] += _elapsed_ms(t_rag)
+
+        t0 = time.perf_counter()
+        output.print_info("[3/4] 📝 Building prompt...")
+        max_context_tokens = (
+            rag_config.max_context_tokens if rag_config else DEFAULT_MAX_CONTEXT_TOKENS
+        )
+        code_under_test, dependency_context = build_prompt(
+            parsed_class,
+            dependencies,
+            max_dependencies=max_dependencies,
+            rag_context=rag_context,
+            max_context_tokens=max_context_tokens,
+            feedback_context=feedback_context,
+        )
+        timings["prompt_ms"] = _elapsed_ms(t0)
+
+        output.print_info(f"    Context length: {len(dependency_context)} chars")
+
+        t0 = time.perf_counter()
+        output.print_info("[4/4] 🤖 Generating test with LLM...")
+        test_code = self._generate_with_llm(
+            code_under_test, dependency_context, llm_provider, llm_model
+        )
+        timings["llm_ms"] = _elapsed_ms(t0)
+        timings["llm_attempt_1_ms"] = timings["llm_ms"]
+
+        cleaned_code = extract_java_code(test_code)
+        output_fixes: list[str] = []
+        if add_missing_package:
+            packaged_code = ensure_package(cleaned_code, parsed_class.package)
+            if packaged_code != cleaned_code:
+                output_fixes.append("package")
+                cleaned_code = packaged_code
+
+        # Retries are owned by the benchmark runner (compile feedback loop), not here.
+        output_path = Path(output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
+
+        test_file_path = output_path / f"{parsed_class.name}Test.java"
+        test_file_path.write_text(cleaned_code, encoding="utf-8")
+        output.print_success(f"Test generated: {test_file_path}")
+
+        return GenerationResult(
+            test_code=cleaned_code,
+            output_path=str(test_file_path),
+            timings=timings,
+            retrieval_strategy=rag_config.strategy if rag_config else "ast",
+            context_sources=context_sources,
+            attempt_count=1,
+            compile_errors=[],
+            final_status="success",
+            output_fixes=output_fixes,
+            omitted_dependencies=[dep.name for dep in dependencies[max_dependencies:]],
+        )
+
+    def _parse(self, java_file_path: str) -> ParsedJavaClass:
+        if self._parser is None:
+            from core.parsing.parser import JavaParser
+
+            self._parser = JavaParser()
+        return cast(ParsedJavaClass, self._parser.parse_file(java_file_path))
+
+    def _resolve_dependencies(
+        self, parsed_class: ParsedJavaClass, project_path: str, max_depth: int
+    ) -> list[ParsedJavaClass]:
+        resolver = self._resolver
+        if resolver is None:
+            from rag.retriever import DependencyResolver, JavaFileRetriever
+
+            retriever = self._retriever or JavaFileRetriever(project_path)
+            resolver = DependencyResolver(retriever)
+        return cast(
+            "list[ParsedJavaClass]",
+            resolver.resolve_class_dependencies(parsed_class, max_depth=max_depth),
+        )
+
+    def _retrieve_rag(
+        self, parsed_class: ParsedJavaClass, project_path: str, rag_config: RAGConfig
+    ) -> RAGResult:
+        pipeline = self._rag_pipeline or RAGPipeline(rag_config)
+        return pipeline.retrieve(parsed_class=parsed_class, project_path=project_path)
+
+    def _generate_with_llm(
+        self,
+        code_under_test: str,
+        dependency_context: str,
+        provider: str,
+        model: str,
+    ) -> str:
+        client = self._llm_client
+        if client is None:
+            from llm.client_new import LLMClient, LLMConfig
+
+            config = LLMConfig(
+                provider=provider,
+                model=model,
+                temperature=DEFAULT_LLM_TEMPERATURE,
+                max_tokens=DEFAULT_LLM_MAX_TOKENS,
+            )
+            client = LLMClient(config)
+        return cast("str", client.generate_test(code_under_test, dependency_context))
+
+
+def _elapsed_ms(since: float) -> int:
+    return int((time.perf_counter() - since) * 1000)
+
+
 def generate_test_for_file(
     java_file_path: str,
     java_project_path: str,
@@ -38,226 +215,54 @@ def generate_test_for_file(
     max_dependencies: int = 10,
     llm_provider: str = "anthropic",
     llm_model: str = "claude-3-5-sonnet-20241022",
-    enable_metainfo_db: bool = False,
-    enable_reftest_parity: bool = False,
-    rag_enabled: bool = False,
-    rag_config: dict[str, Any] | None = None,
-    retrieval_strategy: Literal["ast", "rag", "hybrid"] = "ast",
-    feedback_config: Any = None,
+    rag_config: RAGConfig | None = None,
     feedback_context: str | None = None,
     max_depth: int = DEFAULT_MAX_DEPTH,
     add_missing_package: bool = True,
-    # Injectable seams (for testing / DI)
+    feedback_config: Any = None,
     parser: Any = None,
     retriever: Any = None,
     resolver: Any = None,
     llm_client: Any = None,
+    rag_pipeline: Any = None,
 ) -> GenerationResult:
-    output = get_output()
-    timings: dict[str, int] = {}
+    """Generate a unit test for one Java file.
 
-    t0 = time.perf_counter()
-    output.print_info("[1/4] 📄 Parsing Java file...")
-    parsed_class = _parse_java_file(java_file_path, parser=parser)
-    timings["parse_ms"] = int((time.perf_counter() - t0) * 1000)
-
-    t0 = time.perf_counter()
-    output.print_info("[2/4] 🔍 Resolving dependencies...")
-    dependency_context = _resolve_dependencies(
-        parsed_class=parsed_class,
-        project_path=Path(java_project_path),
-        max_depth=max_depth,
+    Args:
+        java_file_path: Java file to generate a test for.
+        java_project_path: Root directory of the Java project.
+        output_dir: Directory that receives ``{ClassName}Test.java``.
+        max_dependencies: Maximum dependency declarations included in the prompt.
+        llm_provider: Provider name (anthropic, openai, glm, gemini, nvidia, openrouter).
+        llm_model: Model name.
+        rag_config: RAG settings; ``None`` disables retrieval.
+        feedback_context: Compiler errors from a previous attempt.
+        max_depth: How many hops of dependencies to resolve.
+        add_missing_package: Declare the class package when the model omits it.
+        feedback_config: Accepted for backward compatibility and ignored; retries
+            belong to the benchmark runner.
+        parser: Optional object with ``parse_file(path)``.
+        retriever: Optional ``JavaFileRetriever``-like object.
+        resolver: Optional object with ``resolve_class_dependencies(parsed, max_depth)``.
+        llm_client: Optional object with ``generate_test(code, context)``.
+        rag_pipeline: Optional object with ``retrieve(parsed_class, project_path)``.
+    """
+    _ = feedback_config
+    return GenerationPipeline(
+        parser=parser,
         retriever=retriever,
         resolver=resolver,
-    )
-    timings["retrieval_ms"] = int((time.perf_counter() - t0) * 1000)
-
-    rag_context: str | None = None
-    context_sources: dict[str, Any] = {}
-
-    if rag_enabled:
-        t_rag = time.perf_counter()
-        output.print_info("    📦 Running RAG retrieval...")
-        from rag.pipeline import RAGConfig, RAGPipeline
-
-        rag_pipeline_config = RAGConfig(
-            alpha=(rag_config or {}).get("alpha", 0.5),
-            retrieval_top_k=(rag_config or {}).get("retrieval_top_k", 10),
-            max_context_tokens=(rag_config or {}).get("max_context_tokens", 4000),
-            chroma_persist_dir=(rag_config or {}).get("chroma_persist_dir", ".chroma_db"),
-            embedding_model=(rag_config or {}).get("embedding_model", "all-MiniLM-L6-v2"),
-        )
-        pipeline = RAGPipeline(rag_pipeline_config)
-        result = pipeline.retrieve(
-            parsed_class=parsed_class,
-            project_path=java_project_path,
-            strategy=retrieval_strategy,
-        )
-        rag_context = result.context
-        context_sources = result.sources
-        rag_ms = int((time.perf_counter() - t_rag) * 1000)
-        timings["retrieval_ms"] = timings["retrieval_ms"] + rag_ms
-
-    t0 = time.perf_counter()
-    output.print_info("[3/4] 📝 Building prompt...")
-    max_ctx_tokens = (rag_config or {}).get("max_context_tokens", 4000)
-    code_under_test, dependency_signatures = _build_prompt(
-        parsed_class=parsed_class,
-        project_path=Path(java_project_path),
-        dependency_context=dependency_context,
-        max_dependencies=max_dependencies,
-        rag_context=rag_context,
-        max_context_tokens=max_ctx_tokens,
-        feedback_context=feedback_context,
-    )
-    timings["prompt_ms"] = int((time.perf_counter() - t0) * 1000)
-
-    output.print_info(f"    Context length: {len(dependency_signatures)} chars")
-
-    t0 = time.perf_counter()
-    output.print_info("[4/4] 🤖 Generating test with LLM...")
-    test_code = _generate_test_with_llm(
-        code_under_test=code_under_test,
-        dependency_context=dependency_signatures,
-        provider=llm_provider,
-        model=llm_model,
-        client=llm_client,
-    )
-    timings["llm_ms"] = int((time.perf_counter() - t0) * 1000)
-    timings["llm_attempt_1_ms"] = timings["llm_ms"]
-
-    cleaned_code = extract_java_code(test_code)
-    output_fixes: list[str] = []
-    if add_missing_package:
-        packaged_code = ensure_package(cleaned_code, parsed_class.package)
-        if packaged_code != cleaned_code:
-            output_fixes.append("package")
-            cleaned_code = packaged_code
-
-    # Retries are owned by the benchmark runner (compile feedback loop), not here.
-    attempt = 1
-    compile_errors: list[str] = []
-    final_status = "success"
-
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    test_class_name = f"{parsed_class.name}Test.java"
-    test_file_path = output_path / test_class_name
-
-    test_file_path.write_text(cleaned_code, encoding="utf-8")
-    output.print_success(f"Test generated: {test_file_path}")
-
-    return GenerationResult(
-        test_code=cleaned_code,
-        output_path=str(test_file_path),
-        timings=timings,
-        retrieval_strategy=retrieval_strategy,
-        context_sources=context_sources,
-        attempt_count=attempt,
-        compile_errors=compile_errors,
-        final_status=final_status,
-        output_fixes=output_fixes,
-        omitted_dependencies=[dep.name for dep in dependency_context[max_dependencies:]],
-    )
-
-
-def _parse_java_file(java_file_path: str, parser: Any = None):
-    """Parse a Java file and extract its structure.
-
-    Args:
-        java_file_path: Path to the Java file.
-        parser: Optional pre-configured parser instance.
-
-    Returns:
-        Parsed Java class.
-    """
-    if parser is not None:
-        return parser.parse_file(java_file_path)
-    from core.parsing.parser import JavaParser
-
-    return JavaParser().parse_file(java_file_path)
-
-
-def _resolve_dependencies(
-    parsed_class, project_path: Path, max_depth: int, retriever: Any = None, resolver: Any = None
-):
-    """Resolve dependencies for a parsed Java class.
-
-    Args:
-        parsed_class: Parsed Java class.
-        project_path: Root path of the Java project.
-        max_depth: Maximum dependency resolution depth.
-        retriever: Optional pre-configured retriever.
-        resolver: Optional pre-configured resolver.
-
-    Returns:
-        Resolved dependencies, nearest first.
-    """
-    if resolver is None:
-        from rag.retriever import DependencyResolver, JavaFileRetriever
-
-        resolver = DependencyResolver(retriever or JavaFileRetriever(project_path))
-
-    return resolver.resolve_class_dependencies(parsed_class, max_depth=max_depth)
-
-
-def _build_prompt(
-    parsed_class,
-    project_path,
-    dependency_context,
-    max_dependencies,
-    rag_context=None,
-    max_context_tokens=4000,
-    feedback_context=None,
-):
-    from core.prompt_builder import PromptBuilder
-    from rag.retriever import DependencyResolver, JavaFileRetriever
-
-    retriever = JavaFileRetriever(project_path)
-    dependency_resolver = DependencyResolver(retriever)
-    builder = PromptBuilder(retriever, dependency_resolver)
-
-    java_file_path = parsed_class.file_path
-    return builder.build_prompt(
+        llm_client=llm_client,
+        rag_pipeline=rag_pipeline,
+    ).generate(
         java_file_path=java_file_path,
+        java_project_path=java_project_path,
+        output_dir=output_dir,
         max_dependencies=max_dependencies,
-        rag_context=rag_context,
-        max_context_tokens=max_context_tokens,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        rag_config=rag_config,
         feedback_context=feedback_context,
-        dependencies=dependency_context,
+        max_depth=max_depth,
+        add_missing_package=add_missing_package,
     )
-
-
-def _generate_test_with_llm(
-    code_under_test: str,
-    dependency_context: str,
-    provider: str,
-    model: str,
-    client: Any = None,
-) -> str:
-    """Generate test code using LLM.
-
-    Args:
-        code_under_test: Code under test.
-        dependency_context: Dependency context.
-        provider: LLM provider.
-        model: LLM model.
-        client: Optional pre-configured LLM client.
-
-    Returns:
-        Generated test code.
-    """
-    if client is not None:
-        return client.generate_test(code_under_test, dependency_context)
-
-    from llm.client_new import LLMClient, LLMConfig
-
-    llm_config = LLMConfig(
-        provider=provider,
-        model=model,
-        temperature=0.3,
-        max_tokens=4096,
-    )
-    c = LLMClient(llm_config)
-    return c.generate_test(code_under_test, dependency_context)

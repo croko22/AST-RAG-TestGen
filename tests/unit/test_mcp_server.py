@@ -103,7 +103,7 @@ class TestGenerateTestsHandler:
         assert result["output_path"] == "/tmp/FooTest.java"
         assert "total_ms" in result["timings"]
 
-    def test_rag_disabled_uses_ast_strategy(self):
+    def test_rag_disabled_passes_no_rag_config(self):
         from mcp_server.server import _handle_generate_tests
 
         mock_result = MagicMock()
@@ -118,6 +118,7 @@ class TestGenerateTestsHandler:
         mock_config.llm.model = "gpt-4"
         mock_config.java.test_output_dir = "/tmp"
         mock_config.java.max_dependencies = 5
+        mock_config.rag.alpha = 0.5
         mock_config.rag.embedding_model = "all-MiniLM-L6-v2"
         mock_config.rag.chroma_persist_dir = ".chroma_db"
         mock_config.rag.max_context_tokens = 4000
@@ -132,7 +133,46 @@ class TestGenerateTestsHandler:
             )
 
         _, kwargs = mock_gen.call_args
-        assert kwargs["retrieval_strategy"] == "ast"
+        assert kwargs["rag_config"] is None
+        assert result["status"] == "ok"
+
+    def test_rag_enabled_maps_app_config_to_pipeline_config(self):
+        from mcp_server.server import _handle_generate_tests
+        from rag.pipeline import RAGConfig
+
+        mock_result = MagicMock()
+        mock_result.test_code = "test"
+        mock_result.output_path = "/tmp"
+        mock_result.timings = {}
+        mock_result.retrieval_strategy = "rag"
+        mock_result.context_sources = {}
+
+        mock_config = MagicMock()
+        mock_config.llm.provider = "openai"
+        mock_config.llm.model = "gpt-4"
+        mock_config.java.test_output_dir = "/tmp"
+        mock_config.java.max_dependencies = 5
+        mock_config.rag.alpha = 0.5
+        mock_config.rag.embedding_model = "all-MiniLM-L6-v2"
+        mock_config.rag.chroma_persist_dir = ".chroma_db"
+        mock_config.rag.max_context_tokens = 4096
+        mock_config.rag.retrieval_top_k = 8
+        mock_config.rag.retrieval_strategy = "rag"
+
+        with patch(
+            "orchestration.generator.generate_test_for_file", return_value=mock_result
+        ) as mock_gen:
+            result = _handle_generate_tests("Svc.java", "/proj", None, None, True, 0.7, mock_config)
+
+        _, kwargs = mock_gen.call_args
+        assert kwargs["rag_config"] == RAGConfig(
+            alpha=0.7,
+            retrieval_top_k=8,
+            max_context_tokens=4096,
+            chroma_persist_dir=".chroma_db",
+            embedding_model="all-MiniLM-L6-v2",
+            strategy="rag",
+        )
         assert result["status"] == "ok"
 
 
