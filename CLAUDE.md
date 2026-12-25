@@ -145,6 +145,11 @@ Detailed architecture and design documentation:
 - `docs/decisions/prompt-strategy.md` - Spanish prompt engineering choices
 - `docs/api-contracts/retriever-api.md` - JavaFileRetriever/DependencyResolver contracts
 - `docs/api-contracts/data-types.md` - ParsedJavaClass, JavaDependency, MethodSignature
+- `docs/benchmarks/compile-rate/README.md` - Real compile rate (23.6%) and how to reproduce it
+- `docs/benchmarks/context-coverage/README.md` - How much project context reaches the prompt
+- `docs/research/plan-2027.md` - Current research question, design and phases
+
+**Wording rule:** "generation rate" means the model returned a file. Never call it a success or compile rate.
 
 ## Project Structure
 

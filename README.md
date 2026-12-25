@@ -4,12 +4,20 @@ AI-powered Java unit test generation using AST-based context retrieval and RAG p
 
 ## Overview
 
-AST-RAG TestGen generates high-quality JUnit 5 + Mockito tests through a 4-step pipeline:
+AST-RAG TestGen generates JUnit 5 + Mockito tests through a 4-step pipeline:
 
 - **Parsing**: Tree-sitter parses Java files, extracts package, imports, class/interface names, fields, method signatures
 - **Extraction**: DependencyResolver finds and resolves dependency files in the Java project
 - **RAG Retrieval**: Optional semantic retrieval for large codebases
 - **LLM Generation**: Sends context to LLM via adapter pattern, receives generated test
+
+### Status
+
+This is a research prototype. In the June 2026 benchmark, the model returned a file in 98.0% of the runs, but only **23.6% of the saved tests compile** (196 of 829, six projects). Review and compile every generated test before using it.
+
+- [Compile rate](docs/benchmarks/compile-rate/README.md) and how to reproduce it
+- [Project context that reaches the prompt](docs/benchmarks/context-coverage/README.md), a likely cause
+- [Research plan 2027](docs/research/plan-2027.md) and the [roadmap issue](https://github.com/croko22/AST-RAG-TestGen/issues/20)
 
 ### Features
 
@@ -319,6 +327,8 @@ Detailed architecture and design documentation is available in `docs/`:
 - `docs/architecture/llm-client.md` - Multi-provider LLM interface
 - `docs/decisions/` - Architecture decision records
 - `docs/api-contracts/` - API contracts and data types
+- `docs/benchmarks/` - Measured results and how to reproduce them
+- `docs/research/plan-2027.md` - Research question, experiment design and phases
 
 ## Dependencies
 
@@ -355,6 +365,11 @@ endpoint — no vendor-specific SDK is needed. Optional extras: `[rag]`
 - pre-commit (>=4.7,<5)
 
 ## Known Limitations
+
+### Generated Tests
+
+- **Compile rate**: Most generated tests do not compile without changes. See [Status](#status).
+- **Same-package classes**: Types from the same package are rarely included in the prompt.
 
 ### Benchmark Mode
 

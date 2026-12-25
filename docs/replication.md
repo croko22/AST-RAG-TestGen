@@ -152,6 +152,17 @@ python main.py benchmark datasets/reftest-12/manifest.yaml --output ./results
 python main.py benchmark datasets/reftest-12/manifest.yaml --dry-run
 ```
 
+### Check the Published Compile Rate
+
+These scripts use the saved tests, so they need no API key. They require Maven.
+
+```bash
+python scripts/measure_compile_rate.py --workdir /tmp/compile-rate --jobs 10
+PYTHONHASHSEED=0 python scripts/measure_context_coverage.py --workdir /tmp/compile-rate
+```
+
+Expected totals: 196 of 829 saved tests compile, and 83 of 1,556 same-package types reach the prompt. See [compile rate](benchmarks/compile-rate/README.md) and [context coverage](benchmarks/context-coverage/README.md).
+
 ### Expected Results
 
 The benchmark produces metrics for each project and model combination:
@@ -174,7 +185,7 @@ Results are saved to the output directory as JSON and summary tables. For the co
 | `examples/ not found` | Make sure you are in the repo root (`AST-RAG-TestGen/`), not a subdirectory |
 | Coverage not available | JaCoCo must be configured in the target Java project; see `docs/architecture/benchmark-mode-hardening.md` |
 | `CUDA not available` (RAG mode) | The embedding model runs on CPU by default; no GPU is required |
-| Generated test does not compile | Try a different model or provider; NVIDIA `llama-3.3-70b-instruct` is a good free fallback |
+| Generated test does not compile | Expected for most classes: 23.6% compiled in the benchmark with `llama-3.3-70b-instruct`. Fix imports and the package line first, or set `repair_attempts` in the benchmark manifest |
 
 ## Questions?
 

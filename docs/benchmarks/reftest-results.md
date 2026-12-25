@@ -1,5 +1,7 @@
 # RefTest Benchmark Results
 
+> Early check of four classes from May 2026. For the full result, see [compile rate](compile-rate/README.md): 196 of 829 tests compile (23.6%).
+
 **Date**: 2026-05-02
 **Model**: NVIDIA meta/llama-3.3-70b-instruct
 **Dataset**: RefTest-12 compatible projects (JUnit 5 + Mockito)
