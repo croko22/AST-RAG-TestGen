@@ -37,52 +37,9 @@ def _create_run_workspace(base_output_dir: Path, run_id: str) -> Path:
     return run_dir
 
 
-def _serialize_metrics(metrics: EvalMetrics) -> dict[str, Any]:
-    return {
-        "compile_pass": metrics.compile_pass,
-        "test_pass": metrics.test_pass,
-        "coverage_pct": metrics.coverage_pct,
-        "branch_coverage_pct": metrics.branch_coverage_pct,
-        "coverage_source": metrics.coverage_source,
-        "coverage_reason": metrics.coverage_reason,
-        "failure_type": metrics.failure_type,
-        "failure_message": metrics.failure_message,
-        "compile_errors": metrics.compile_errors,
-        "attempt_count": metrics.attempt_count,
-        "final_status": metrics.final_status,
-        "generation_time_ms": metrics.generation_time_ms,
-        "assertion_count": metrics.assertion_count,
-        "trivial_flag": metrics.trivial_flag,
-        "test_count": metrics.test_count,
-        "quality_score": metrics.quality_score,
-        "mutation_score_pct": metrics.mutation_score_pct,
-        "killed_mutations": metrics.killed_mutations,
-        "total_mutations": metrics.total_mutations,
-        "timings": {
-            "parse_ms": metrics.timings.parse_ms,
-            "retrieval_ms": metrics.timings.retrieval_ms,
-            "prompt_ms": metrics.timings.prompt_ms,
-            "llm_ms": metrics.timings.llm_ms,
-            "postproc_ms": metrics.timings.postproc_ms,
-        },
-    }
-
-
 def _write_run_result(run_dir: Path, result: RunResult) -> None:
     result_path = run_dir / "result.json"
-    result_data = {
-        "run_id": result.run_id,
-        "status": result.status,
-        "latency_ms": result.latency_ms,
-        "metrics": _serialize_metrics(result.metrics),
-        "output_path": result.output_path,
-        "provider": result.provider,
-        "model": result.model,
-        "dataset_id": result.dataset_id,
-        "trial": result.trial,
-        "config_snapshot": result.config_snapshot,
-    }
-    result_path.write_text(json.dumps(result_data, indent=2), encoding="utf-8")
+    result_path.write_text(json.dumps(result.to_dict(), indent=2), encoding="utf-8")
 
 
 def _execute_generation(

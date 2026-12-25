@@ -4,10 +4,7 @@ from benchmark.reporter import (
     _build_markdown_report,
     _build_rag_comparison_section,
     _compute_statistics,
-    _deserialize_run_result,
     _get_retrieval_strategy,
-    _serialize_metrics,
-    _serialize_run_result,
     export_thesis_metrics_csv,
 )
 from benchmark.types import EvalMetrics, PipelineTimings, RunResult
@@ -61,7 +58,7 @@ def _make_result(
 class TestSerializeMetrics:
     def test_includes_new_fields(self):
         result = _make_result()
-        serialized = _serialize_metrics(result.metrics)
+        serialized = result.metrics.to_dict()
 
         assert serialized["branch_coverage_pct"] == 60.0
         assert serialized["assertion_count"] == 5
@@ -74,7 +71,7 @@ class TestSerializeMetrics:
 
     def test_quality_score_field_present(self):
         result = _make_result(assertion_count=10, test_count=5, trivial_flag=False)
-        serialized = _serialize_metrics(result.metrics)
+        serialized = result.metrics.to_dict()
 
         assert "quality_score" in serialized
         assert isinstance(serialized["quality_score"], float)
@@ -83,7 +80,7 @@ class TestSerializeMetrics:
 class TestSerializeRunResult:
     def test_metrics_have_new_fields(self):
         result = _make_result()
-        serialized = _serialize_run_result(result)
+        serialized = result.to_dict()
 
         assert "branch_coverage_pct" in serialized["metrics"]
         assert "timings" in serialized["metrics"]
@@ -93,8 +90,8 @@ class TestSerializeRunResult:
 class TestDeserializeRunResult:
     def test_round_trip_with_new_fields(self):
         result = _make_result()
-        serialized = _serialize_run_result(result)
-        deserialized = _deserialize_run_result(serialized)
+        serialized = result.to_dict()
+        deserialized = RunResult.from_dict(serialized)
 
         assert deserialized.metrics.branch_coverage_pct == 60.0
         assert deserialized.metrics.assertion_count == 5
@@ -120,7 +117,7 @@ class TestDeserializeRunResult:
             "dataset_id": "ds1",
             "trial": 1,
         }
-        result = _deserialize_run_result(legacy_data)
+        result = RunResult.from_dict(legacy_data)
 
         assert result.metrics.compile_pass is True
         assert result.metrics.coverage_pct == 75.0

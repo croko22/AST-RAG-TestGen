@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Write the full benchmark record from one module: `results.json` now includes `attempt_count`
+  and `final_status`, and loading a saved run keeps `compile_errors`, `attempt_count` and
+  `final_status` instead of resetting them
 - Add `scripts/measure_compile_rate.py`: 196 of 829 saved tests compile (23.6%). The 98.0% reported
   before is the share of runs where the model returned a file
 - Add `scripts/measure_context_coverage.py`, which shows how much project context reaches the prompt

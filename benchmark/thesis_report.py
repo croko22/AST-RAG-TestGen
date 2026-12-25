@@ -20,15 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-# ── Forward compat: import compile_errors if available ──────────────────────
-try:
-    from benchmark.types import EvalMetrics as BMEvalMetrics
-
-    _HAS_COMPILE_ERRORS = hasattr(BMEvalMetrics, "compile_errors") and hasattr(
-        BMEvalMetrics, "final_status"
-    )
-except ImportError:
-    _HAS_COMPILE_ERRORS = False
+from benchmark.types import RunResult
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -85,37 +77,33 @@ def discover_results_dirs(root: Path) -> list[Path]:
 
 def load_run_from_dict(d: dict[str, Any]) -> RunData:
     """Deserialize one run entry from results.json."""
-    metrics = d.get("metrics", {})
-    timings = metrics.get("timings", {})
-    compile_errs = metrics.get("compile_errors", [])
-    if isinstance(compile_errs, list):
-        compile_errs = [str(e) for e in compile_errs]
-    else:
-        compile_errs = [str(compile_errs)] if compile_errs else []
+    result = RunResult.from_dict(d)
+    metrics = result.metrics
+    timings = metrics.timings
     return RunData(
-        run_id=d["run_id"],
-        dataset_id=d.get("dataset_id", "unknown"),
-        provider=d.get("provider", "unknown"),
-        model=d.get("model", "unknown"),
-        status=d.get("status", "unknown"),
-        compile_pass=metrics.get("compile_pass", False),
-        test_pass=metrics.get("test_pass"),
-        coverage_pct=metrics.get("coverage_pct"),
-        branch_coverage_pct=metrics.get("branch_coverage_pct"),
-        quality_score=metrics.get("quality_score", 0.0),
-        assertion_count=metrics.get("assertion_count", 0),
-        test_count=metrics.get("test_count", 0),
-        trivial_flag=metrics.get("trivial_flag", False),
-        latency_ms=d.get("latency_ms", 0),
-        generation_time_ms=metrics.get("generation_time_ms", 0),
-        failure_type=metrics.get("failure_type"),
-        failure_message=metrics.get("failure_message"),
-        parse_ms=timings.get("parse_ms", 0),
-        retrieval_ms=timings.get("retrieval_ms", 0),
-        prompt_ms=timings.get("prompt_ms", 0),
-        llm_ms=timings.get("llm_ms", 0),
-        postproc_ms=timings.get("postproc_ms", 0),
-        compile_errors=compile_errs,
+        run_id=result.run_id,
+        dataset_id=result.dataset_id,
+        provider=result.provider,
+        model=result.model,
+        status=result.status,
+        compile_pass=metrics.compile_pass,
+        test_pass=metrics.test_pass,
+        coverage_pct=metrics.coverage_pct,
+        branch_coverage_pct=metrics.branch_coverage_pct,
+        quality_score=metrics.quality_score,
+        assertion_count=metrics.assertion_count,
+        test_count=metrics.test_count,
+        trivial_flag=metrics.trivial_flag,
+        latency_ms=result.latency_ms,
+        generation_time_ms=metrics.generation_time_ms,
+        failure_type=metrics.failure_type,
+        failure_message=metrics.failure_message,
+        parse_ms=timings.parse_ms,
+        retrieval_ms=timings.retrieval_ms,
+        prompt_ms=timings.prompt_ms,
+        llm_ms=timings.llm_ms,
+        postproc_ms=timings.postproc_ms,
+        compile_errors=metrics.compile_errors,
     )
 
 

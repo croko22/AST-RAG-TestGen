@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from benchmark.reporter import _build_markdown_report, _serialize_metrics
+from benchmark.reporter import _build_markdown_report
 from benchmark.schemas import BenchmarkManifest
 from benchmark.types import EvalMetrics, RunResult
 
@@ -69,7 +69,7 @@ class TestReporterMutationColumns:
 class TestSerializeMutationMetrics:
     def test_serialize_metrics_includes_mutation_fields(self):
         result = _make_result(mutation_score_pct=75.0, killed_mutations=6, total_mutations=8)
-        serialized = _serialize_metrics(result.metrics)
+        serialized = result.metrics.to_dict()
 
         assert serialized["mutation_score_pct"] == 75.0
         assert serialized["killed_mutations"] == 6
@@ -77,7 +77,7 @@ class TestSerializeMutationMetrics:
 
     def test_serialize_metrics_missing_mutation_fields(self):
         result = _make_result()
-        serialized = _serialize_metrics(result.metrics)
+        serialized = result.metrics.to_dict()
 
         assert "mutation_score_pct" in serialized
         assert serialized["mutation_score_pct"] is None

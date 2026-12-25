@@ -9,13 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmark.schemas import BenchmarkManifest, ScoringConfig, ScoringWeights
-from benchmark.types import (
-    EvalMetrics,
-    PipelineTimings,
-    PreflightFinding,
-    ProvenanceRecord,
-    RunResult,
-)
+from benchmark.types import PreflightFinding, ProvenanceRecord, RunResult
 from postproc._runner import run_git
 
 
@@ -85,7 +79,7 @@ def _build_results_json(
         "generated_at": _utc_iso_z(),
         "manifest_version": manifest.manifest_version,
         "total_runs": len(results),
-        "runs": [_serialize_run_result(r) for r in results],
+        "runs": [r.to_dict() for r in results],
         "metadata": {
             "preflight": _serialize_preflight(preflight_findings),
             "diagnostics": _compute_diagnostics(results, preflight_findings),
@@ -94,50 +88,6 @@ def _build_results_json(
                 "status_counts": _count_provenance_statuses(provenance_records),
             },
         },
-    }
-
-
-def _serialize_metrics(metrics: EvalMetrics) -> dict[str, Any]:
-    return {
-        "compile_pass": metrics.compile_pass,
-        "test_pass": metrics.test_pass,
-        "coverage_pct": metrics.coverage_pct,
-        "branch_coverage_pct": metrics.branch_coverage_pct,
-        "coverage_source": metrics.coverage_source,
-        "coverage_reason": metrics.coverage_reason,
-        "failure_type": metrics.failure_type,
-        "failure_message": metrics.failure_message,
-        "generation_time_ms": metrics.generation_time_ms,
-        "assertion_count": metrics.assertion_count,
-        "trivial_flag": metrics.trivial_flag,
-        "test_count": metrics.test_count,
-        "quality_score": metrics.quality_score,
-        "mutation_score_pct": metrics.mutation_score_pct,
-        "killed_mutations": metrics.killed_mutations,
-        "total_mutations": metrics.total_mutations,
-        "compile_errors": metrics.compile_errors,
-        "timings": {
-            "parse_ms": metrics.timings.parse_ms,
-            "retrieval_ms": metrics.timings.retrieval_ms,
-            "prompt_ms": metrics.timings.prompt_ms,
-            "llm_ms": metrics.timings.llm_ms,
-            "postproc_ms": metrics.timings.postproc_ms,
-        },
-    }
-
-
-def _serialize_run_result(result: RunResult) -> dict[str, Any]:
-    return {
-        "run_id": result.run_id,
-        "status": result.status,
-        "latency_ms": result.latency_ms,
-        "metrics": _serialize_metrics(result.metrics),
-        "output_path": result.output_path,
-        "provider": result.provider,
-        "model": result.model,
-        "dataset_id": result.dataset_id,
-        "trial": result.trial,
-        "config_snapshot": result.config_snapshot,
     }
 
 
@@ -707,58 +657,11 @@ def load_results_from_dir(
 
         try:
             data = json.loads(result_file.read_text(encoding="utf-8"))
-            result = _deserialize_run_result(data)
-            results.append(result)
+            results.append(RunResult.from_dict(data))
         except (json.JSONDecodeError, KeyError):
             continue
 
     return results
-
-
-def _deserialize_run_result(data: dict[str, Any]) -> RunResult:
-    from benchmark.types import EvalMetrics
-
-    metrics_data = data.get("metrics", {})
-    timings_data = metrics_data.get("timings", {})
-    timings = PipelineTimings(
-        parse_ms=timings_data.get("parse_ms", 0),
-        retrieval_ms=timings_data.get("retrieval_ms", 0),
-        prompt_ms=timings_data.get("prompt_ms", 0),
-        llm_ms=timings_data.get("llm_ms", 0),
-        postproc_ms=timings_data.get("postproc_ms", 0),
-    )
-    metrics = EvalMetrics(
-        compile_pass=metrics_data.get("compile_pass", False),
-        test_pass=metrics_data.get("test_pass", False),
-        coverage_pct=metrics_data.get("coverage_pct"),
-        branch_coverage_pct=metrics_data.get("branch_coverage_pct"),
-        coverage_source=metrics_data.get("coverage_source"),
-        coverage_reason=metrics_data.get("coverage_reason"),
-        failure_type=metrics_data.get("failure_type"),
-        failure_message=metrics_data.get("failure_message"),
-        generation_time_ms=metrics_data.get("generation_time_ms", 0),
-        assertion_count=metrics_data.get("assertion_count", 0),
-        trivial_flag=metrics_data.get("trivial_flag", False),
-        test_count=metrics_data.get("test_count", 0),
-        quality_score=metrics_data.get("quality_score", 0.0),
-        timings=timings,
-        mutation_score_pct=metrics_data.get("mutation_score_pct"),
-        killed_mutations=metrics_data.get("killed_mutations"),
-        total_mutations=metrics_data.get("total_mutations"),
-    )
-
-    return RunResult(
-        run_id=data["run_id"],
-        status=data["status"],
-        latency_ms=data["latency_ms"],
-        metrics=metrics,
-        output_path=data.get("output_path", ""),
-        provider=data["provider"],
-        model=data["model"],
-        dataset_id=data["dataset_id"],
-        trial=data["trial"],
-        config_snapshot=data.get("config_snapshot", {}),
-    )
 
 
 def export_thesis_metrics_csv(
