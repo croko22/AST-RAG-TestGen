@@ -52,7 +52,7 @@ Depth 2: Types in the declarations of those classes (their bodies are not in the
 
 `resolve_dependencies()` starts from a class name and counts that class as depth 0.
 
-**Method Signatures**: `get_method_signatures()` returns formatted string (not full code):
+**Declarations**: `get_method_signatures()` returns the class without its implementation (see [prompt builder](prompt-builder.md)):
 ```java
 // UsuarioRepository
 package com.example.demo.repository;

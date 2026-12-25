@@ -55,30 +55,46 @@ The last classes are dropped first, and a final comment says how many were left 
 `GenerationResult.omitted_dependencies` has their names. If the
 direct dependencies already fill `max_dependencies`, no second-order class reaches the prompt.
 
-### 4. Format Method Signatures
+### 4. Write the Declarations
 
-Each dependency is formatted as a skeleton:
+`core/parsing/outline.py` cuts each dependency from the syntax tree and drops the implementation:
 
 ```java
-// {class_name}
-package {package};
+// Store
+package app;
 
-public {class_type} {parsed.name} {
-    {visibility} {return_type} {method_name}({params});
-    ...
+public class Store<K> extends Base<K> implements AutoCloseable {
+    public static final int MAX;
+    public Store(int size, String... names) throws IOException;
+    public List<K> find(final K key, byte[][] raw) throws NotFound;
+    enum Mode {
+        FAST, SAFE;
+    }
 }
 ```
 
+| Kept | Dropped |
+|------|---------|
+| Type header: annotations, modifiers, generics, `extends`, `implements`, record components | Comments |
+| Constructors, including private ones, so the class does not seem to have a default one | Method bodies and field values |
+| Methods, fields and nested types that are not private | Private methods, fields and nested types |
+| Names of enum constants | Arguments and bodies of enum constants |
+
+### 5. List the Public Methods Under Test
+
+The context starts with the public methods of the class under test. Methods of nested types follow a
+`// Outer.Nested` line.
+
 ## Design Choice: Signatures vs Full Code
 
-**We send method signatures, NOT full dependency code.**
+**We send declarations, NOT full dependency code.**
 
 | Approach | Tokens | Pros | Cons |
 |----------|--------|------|------|
 | Full code | High | Complete context | Expensive, LLM may copy implementations |
-| Signatures | Low | Cheap, forces understanding | Missing implementation details |
+| Declarations | Low | Cheap, forces understanding | Missing implementation details |
 
-**Rationale**: For test generation, we only need API contracts (method signatures, return types) to mock correctly. Full implementations add noise and increase cost.
+**Rationale**: For test generation, we only need API contracts (constructors, method signatures, return types) to create and mock objects correctly. Full implementations add noise and increase cost.
 
 ## Output Format
 
@@ -121,4 +137,5 @@ code, context = builder.build_prompt("MyService.java", max_dependencies=5)
 
 - Dependencies are truncated when exceeding `max_dependencies`
 - Types from outside the project are skipped and do not count towards `max_dependencies`
-- Array and varargs types are not parsed yet, so methods using them are missing or incomplete
+- Retrieved RAG text shares a budget of `max_context_tokens * 4` characters with this context and comes last. With the default budget, 138 of 811 benchmark classes leave no room for it at `max_dependencies=10`, and 216 at 30
+- `JavaParser` still skips array and varargs types. This does not affect the prompt, but it affects RAG chunks, the MCP server and `gather_dataset.py`

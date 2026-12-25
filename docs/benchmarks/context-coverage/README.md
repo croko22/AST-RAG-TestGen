@@ -11,7 +11,7 @@
 | Current | 30 | 98.4% | 93.9% | 95.7% | 15 of 717 |
 | Current | No limit | 99.7% | 96.7% | 97.9% | 15 of 717 |
 
-With a limit of 30 the context has a median of 2,589 characters, and 95% of the classes stay under about 39,000. With a limit of 10 those figures are 2,515 and about 22,000.
+With a limit of 30 the context has a median of 3,405 characters, and 95% of the classes stay under about 63,000. With a limit of 10 the median is the same and 95% stay under about 33,000.
 
 **The saved tests were not generated again.** The compile rate of 23.6% still describes the June 2026 prompts, and the effect of this change on it is unknown.
 
@@ -40,6 +40,12 @@ The June figures are in `summary.csv`. The others are in `current-limit-5.csv`, 
 
 Without a limit, 80 of 3,840 uses are still not found. Most are not real uses: a word in a string, or a library or nested class with the same name as a project class. A few are real, such as classes written with their full package name.
 
+## How types are written
+
+Until [#12](https://github.com/croko22/AST-RAG-TestGen/issues/12), the prompt left out constructors, `extends`, `throws`, enum constants and array parameters. The list of public methods that the model was told to use was wrong for 344 of 811 classes: 816 of 5,794 methods were missing or had the wrong number of parameters.
+
+The declarations now come from the syntax tree. They match `javap` for all 1,422 types compiled from the six projects: 10,085 methods that are not private and 1,697 constructors, compared by name and number of parameters, without compiler-generated members.
+
 ## Reproduce
 
 Run the [compile rate](../compile-rate/README.md) script first, because it clones the projects.
@@ -57,5 +63,5 @@ The June figures come from the script and code at commit `e0adca7`, run with `PY
 
 - The 829 saved tests cover 817 distinct classes. Six have no source file with the same name and were skipped, which leaves 811.
 - Type use is matched by name in the source, so the counts are approximate.
-- A type counts as sent when its method signatures are in the prompt. Constructors and enum constants are still missing ([#12](https://github.com/croko22/AST-RAG-TestGen/issues/12)).
+- A type counts as sent when its declaration is in the prompt.
 - This shows missing context. It does not prove that missing context caused the compile errors.

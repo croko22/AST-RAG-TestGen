@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.parsing.models import ParsedJavaClass
 
+from core.parsing.outline import outline
 from core.parsing.scanner import JavaFileScanner
 from rag.models import RetrievalResult
 
@@ -309,15 +310,6 @@ class DependencyResolver:
                 return qualified
         return None
 
-    def _detect_is_interface(self, parsed: ParsedJavaClass) -> bool:
-        if parsed.name.startswith("I") and any(c.isupper() for c in parsed.name[1:]):
-            return True
-        interface_packages = ("java.util", "java.io", "java.sql", "javax.sql")
-        for imp in parsed.imports:
-            if any(imp.startswith(p) for p in interface_packages):
-                return True
-        return False
-
     def get_method_signatures(self, class_name: str) -> str:
         file_path = self.retriever.find_file_by_class_name(class_name)
         if not file_path:
@@ -330,21 +322,9 @@ class DependencyResolver:
         return self.format_signatures(parsed, title=class_name)
 
     def format_signatures(self, parsed: ParsedJavaClass, title: str | None = None) -> str:
-        """Render a class as its method signatures, without bodies."""
+        """Render a class as its declarations, without implementation."""
         lines = [f"// {title or parsed.name}"]
         if parsed.package:
-            lines.append(f"package {parsed.package};")
-            lines.append("")
-
-        class_type = "interface" if self._detect_is_interface(parsed) else "class"
-        lines.append(f"public {class_type} {parsed.name} {{")
-
-        for method in parsed.methods:
-            params = ", ".join(f"{t} {n}" for t, n in method.parameters)
-            visibility = method.visibility
-            static = "static " if method.is_static else ""
-            lines.append(f" {visibility} {static}{method.return_type} {method.name}({params});")
-
-        lines.append("}")
-        lines.append("")
+            lines += [f"package {parsed.package};", ""]
+        lines += [outline(parsed.content), ""]
         return "\n".join(lines)

@@ -25,9 +25,11 @@ def test_used_types_ignores_comments_and_unknown_names():
 
 
 def test_types_in_context_excludes_not_found_entries():
-    context = "// Class Missing not found\npublic class Helper {\n}\npublic interface Port {"
+    context = (
+        "// Class Missing not found\n// Helper\nfinal class Helper {\n}\n// Mode\nenum Mode {\n}"
+    )
 
-    assert module.types_in_context(context) == {"Helper", "Port"}
+    assert module.types_in_context(context) == {"Helper", "Mode"}
 
 
 def test_measure_project_separates_same_package_from_other_packages(tmp_path):

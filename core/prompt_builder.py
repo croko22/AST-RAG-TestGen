@@ -6,6 +6,7 @@ with code under test and extracted context.
 from typing import Any
 
 from core.parsing.models import MethodSignature, ParsedJavaClass
+from core.parsing.outline import public_methods
 
 DEFAULT_MAX_DEPTH = 2
 
@@ -152,13 +153,7 @@ class PromptBuilder:
         lines.append(f"// MÉTODOS PÚBLICOS DE {parsed_class.name} (usa SOLO estos en los tests):")
         lines.append("")
 
-        # Filter for public methods only
-        public_methods = [m for m in parsed_class.methods if m.visibility == "public"]
-
-        for method in public_methods:
-            params = ", ".join(f"{t} {n}" for t, n in method.parameters)
-            static = "static " if method.is_static else ""
-            lines.append(f"    public {static}{method.return_type} {method.name}({params});")
+        lines.extend(f"    {line}" for line in public_methods(parsed_class.content))
 
         lines.append("")
         return "\n".join(lines)
