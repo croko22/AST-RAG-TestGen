@@ -16,7 +16,12 @@ The tests come from the June 2026 runs with NVIDIA `meta/llama-3.3-70b-instruct`
 
 ## Why they fail
 
-Of the 633 failures, 63 are not valid Java and 570 use the project API wrongly. The most common first errors are an unresolved symbol (260) and access to a member that is not visible (159). Much of the project context never reached the prompt; see [context coverage](../context-coverage/README.md).
+Of the 633 failures, 63 are not valid Java and 570 are valid Java that `javac` rejects for other reasons. The most common first errors are an unresolved symbol (260) and access to a member that is not visible (159). In 19 files, the first error is a public class name that differs from the file name.
+
+Two known problems may explain part of this, but their effect is not measured here:
+
+- 809 of the 829 files have no package line, which alone can cause visibility errors.
+- Much of the project context never reached the prompt; see [context coverage](../context-coverage/README.md).
 
 ## Reproduce
 
