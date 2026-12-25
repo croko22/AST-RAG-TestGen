@@ -1,5 +1,7 @@
 # Decision: Depth-Limited Dependency Resolution
 
+> **Status, December 2026:** the recursive result is computed but not added to the prompt, and callers pass `max_dependencies` as `max_depth`. The benchmark therefore did not test a depth of 2. See [#26](https://github.com/croko22/AST-RAG-TestGen/issues/26).
+
 ## Context
 
 `DependencyResolver.resolve_dependencies()` recursively resolves class dependencies to provide context for test generation.
