@@ -228,6 +228,7 @@ def _execute_with_repair(
                 eval_config,
                 plan.project_root,
                 generation_result=generation_result,
+                java_file=plan.java_file,
             )
 
         metrics.attempt_count = attempt
@@ -347,6 +348,34 @@ def execute_run(
     return result
 
 
+def _environment_failure(plan: RunPlan, base_output_dir: Path, message: str) -> RunResult:
+    """Record a run that was not attempted because its project cannot run tests."""
+    from benchmark.planner import get_run_config_snapshot
+
+    run_dir = _create_run_workspace(base_output_dir, plan.run_id)
+    result = RunResult(
+        run_id=plan.run_id,
+        status="error",
+        latency_ms=0,
+        metrics=EvalMetrics(
+            compile_pass=False,
+            test_pass=False,
+            failure_type="environment_failure",
+            failure_message=message,
+            attempt_count=0,
+            final_status="failed",
+        ),
+        output_path=str(run_dir),
+        provider=plan.provider,
+        model=plan.model,
+        dataset_id=plan.dataset_id,
+        trial=plan.trial,
+        config_snapshot=get_run_config_snapshot(plan),
+    )
+    _write_run_result(run_dir, result)
+    return result
+
+
 def execute_runs(
     plans: list[RunPlan],
     base_output_dir: Path | str,
@@ -359,6 +388,9 @@ def execute_runs(
     Failed runs do not abort the full benchmark - each failure is captured
     in the result with appropriate status.
 
+    Each project module is checked once before any LLM call. If it cannot run a
+    trivial test, its runs are recorded as ``environment_failure``.
+
     Args:
         plans: List of run plans to execute
         base_output_dir: Base directory for all run outputs
@@ -367,10 +399,22 @@ def execute_runs(
     Returns:
         List of RunResult in same order as input plans
     """
+    from benchmark.isolation import check_baseline, locate_target
+
     results: list[RunResult] = []
+    baselines: dict[tuple[str, str], str | None] = {}
 
     for plan in plans:
         try:
+            if eval_config is not None and not dry_run:
+                key = (plan.project_root, locate_target(plan.java_file).module)
+                if key not in baselines:
+                    baselines[key] = check_baseline(plan.project_root, plan.java_file, eval_config)
+                problem = baselines[key]
+                if problem is not None:
+                    results.append(_environment_failure(plan, Path(base_output_dir), problem))
+                    continue
+
             result = execute_run(
                 plan,
                 base_output_dir,

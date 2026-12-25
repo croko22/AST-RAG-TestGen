@@ -7,12 +7,13 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-def parse_pit_report(pit_report_path: str) -> dict | None:
+def parse_pit_report(pit_report_path: str, class_name: str | None = None) -> dict | None:
     """Parse PIT mutations.xml → {mutation_score_pct, killed_mutations, total_mutations}.
 
     Args:
         pit_report_path: Base directory where PIT reports are stored.
             mutations.xml will be searched recursively under this path.
+        class_name: Only count mutations in this class and its nested classes.
 
     Returns:
         dict with mutation_score_pct, killed_mutations, total_mutations,
@@ -38,6 +39,10 @@ def parse_pit_report(pit_report_path: str) -> dict | None:
     killed_mutations = 0
 
     for mutation in root.iter("mutation"):
+        if class_name is not None:
+            mutated = mutation.findtext("mutatedClass", "")
+            if mutated != class_name and not mutated.startswith(f"{class_name}$"):
+                continue
         total_mutations += 1
         detected = mutation.attrib.get("detected", "false").lower()
         if detected == "true":

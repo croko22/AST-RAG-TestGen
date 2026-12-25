@@ -71,3 +71,16 @@ class TestParsePitReport:
 
         result = parse_pit_report(str(pit_dir))
         assert result is None
+
+    def test_scoped_to_class_and_its_nested_classes(self, tmp_path):
+        rows = [("a.Foo", "true"), ("a.Foo$Inner", "false"), ("a.FooBar", "true")]
+        body = "".join(
+            f'<mutation detected="{hit}"><mutatedClass>{name}</mutatedClass></mutation>'
+            for name, hit in rows
+        )
+        (tmp_path / "mutations.xml").write_text(f"<mutations>{body}</mutations>", encoding="utf-8")
+
+        result = parse_pit_report(str(tmp_path), class_name="a.Foo")
+
+        assert result["total_mutations"] == 2
+        assert result["killed_mutations"] == 1

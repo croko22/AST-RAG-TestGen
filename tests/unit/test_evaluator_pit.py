@@ -38,7 +38,7 @@ class TestEvaluateRunPitIntegration:
         )
         monkeypatch.setattr(
             "benchmark.evaluator.parse_pit_report",
-            lambda path: {
+            lambda path, class_name=None: {
                 "mutation_score_pct": 75.0,
                 "killed_mutations": 6,
                 "total_mutations": 8,
@@ -63,7 +63,7 @@ class TestEvaluateRunPitIntegration:
         )
         monkeypatch.setattr(
             "benchmark.evaluator.parse_pit_report",
-            lambda path: None,
+            lambda path, class_name=None: None,
         )
 
         metrics = evaluate_run(run_dir, _eval_config(run_pit=True), project_root)
@@ -87,7 +87,7 @@ class TestEvaluateRunPitIntegration:
         monkeypatch.setattr("benchmark.evaluator.run_command", fake_run)
         monkeypatch.setattr(
             "benchmark.evaluator.parse_pit_report",
-            lambda path: {
+            lambda path, class_name=None: {
                 "mutation_score_pct": 50.0,
                 "killed_mutations": 1,
                 "total_mutations": 2,

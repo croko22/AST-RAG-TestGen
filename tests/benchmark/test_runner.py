@@ -283,7 +283,7 @@ def test_execute_with_repair_retries_until_compile_passes(tmp_path, monkeypatch)
         calls["feedback"].append(feedback_context)
         return str(output_dir), 7, _write_fake_generation(output_dir)
 
-    def fake_eval(run_dir, eval_config, project_root, generation_result=None):
+    def fake_eval(run_dir, eval_config, project_root, generation_result=None, java_file=None):
         if calls["generation"] == 1:
             return EvalMetrics(
                 compile_pass=False,
@@ -318,7 +318,7 @@ def test_execute_with_repair_stops_when_errors_do_not_change(tmp_path, monkeypat
         calls["generation"] += 1
         return str(output_dir), 5, _write_fake_generation(output_dir)
 
-    def fake_eval(run_dir, eval_config, project_root, generation_result=None):
+    def fake_eval(run_dir, eval_config, project_root, generation_result=None, java_file=None):
         return EvalMetrics(
             compile_pass=False,
             test_pass=False,
@@ -352,3 +352,67 @@ def test_execute_with_repair_without_eval_config_is_single_success(tmp_path, mon
 
     assert metrics.compile_pass is True
     assert calls["generation"] == 1
+
+
+# --- Baseline check ---------------------------------------------------------
+
+
+def _module_plan(tmp_path, run_id: str, module: str) -> RunPlan:
+    plan = _repair_plan(tmp_path)
+    plan.run_id = run_id
+    plan.java_file = f"{module}/src/main/java/a/Foo.java"
+    return plan
+
+
+def test_broken_project_is_an_environment_failure_without_generation(tmp_path, monkeypatch):
+    checked = []
+    generated = []
+
+    def fake_baseline(project_root, java_file, eval_config):
+        checked.append(java_file)
+        return "no JUnit" if java_file.startswith("broken/") else None
+
+    def fake_repair(plan, run_dir, eval_config, max_attempts):
+        generated.append(plan.run_id)
+        return EvalMetrics(compile_pass=True, test_pass=True), str(run_dir), 1
+
+    monkeypatch.setattr("benchmark.isolation.check_baseline", fake_baseline)
+    monkeypatch.setattr(runner, "_execute_with_repair", fake_repair)
+    plans = [
+        _module_plan(tmp_path, "b1", "broken"),
+        _module_plan(tmp_path, "b2", "broken"),
+        _module_plan(tmp_path, "ok", "good"),
+    ]
+
+    results = execute_runs(plans, tmp_path / "out", eval_config=_eval_config())
+
+    assert len(checked) == 2  # once per module, not once per run
+    assert generated == ["ok"]
+    assert [r.metrics.failure_type for r in results] == [
+        "environment_failure",
+        "environment_failure",
+        None,
+    ]
+    assert results[0].metrics.failure_message == "no JUnit"
+    assert "environment_failure" in (tmp_path / "out" / "b1" / "result.json").read_text()
+
+
+def test_environment_failures_do_not_lower_the_success_rate(tmp_path):
+    from benchmark.reporter import _compute_statistics, export_thesis_metrics_csv
+
+    def result(status, failure_type=None):
+        ok = status == "ok"
+        metrics = EvalMetrics(compile_pass=ok, test_pass=ok, failure_type=failure_type)
+        return RunResult("r", status, 1, metrics, "", "p", "m", "d", 1)
+
+    results = [
+        result("ok"),
+        result("failed", "compile_failed"),
+        result("error", "environment_failure"),
+    ]
+
+    stats = _compute_statistics(results)
+
+    assert stats["success_rate"] == 0.5
+    assert stats["environment_failure_count"] == 1
+    assert "p/m,0.5000," in export_thesis_metrics_csv(results, tmp_path).read_text()

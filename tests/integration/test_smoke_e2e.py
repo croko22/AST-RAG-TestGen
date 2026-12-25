@@ -5,12 +5,14 @@ These tests make no LLM calls. Maven downloads its dependencies on first use.
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
 from benchmark.evaluator import evaluate_run
+from benchmark.isolation import check_baseline
 from benchmark.schemas import EvaluationConfig
 from core.parsing.parser import JavaParser
 from orchestration.generator import generate_test_for_file
@@ -44,6 +46,21 @@ class PriceServiceTest {
 ```"""
 
 
+FAILING_HUMAN_TEST = """package com.example.smoke;
+
+import static org.junit.jupiter.api.Assertions.fail;
+
+import org.junit.jupiter.api.Test;
+
+class TaxPolicyTest {
+    @Test
+    void alwaysFails() {
+        fail("human test must not run");
+    }
+}
+"""
+
+
 class StubLLM:
     """Return a canned response and record the prompt inputs."""
 
@@ -73,22 +90,41 @@ def maven() -> str:
 @pytest.fixture
 def java_project(tmp_path: Path) -> Path:
     # Copied because JavaFileScanner ignores any path containing a "tests" directory.
-    return Path(shutil.copytree(FIXTURE, tmp_path / "project"))
+    project = Path(shutil.copytree(FIXTURE, tmp_path / "project"))
+    # Noise that must not affect the result: a failing human test and an uncovered class.
+    human_tests = project / "src/test/java/com/example/smoke"
+    human_tests.mkdir(parents=True)
+    (human_tests / "TaxPolicyTest.java").write_text(FAILING_HUMAN_TEST, encoding="utf-8")
+    (project / TARGET.parent / "Uncovered.java").write_text(
+        "package com.example.smoke;\n\nclass Uncovered {\n    int one() {\n        return 1;\n    }\n}\n",
+        encoding="utf-8",
+    )
+    return project
 
 
-def _run_pipeline(project: Path, run_dir: Path, maven: str, llm: StubLLM):
+def _config(maven: str) -> EvaluationConfig:
+    return EvaluationConfig(
+        compile_cmd=f"{maven} -B -q test-compile",
+        # Real manifests list every target class, including human tests.
+        test_cmd=f"{maven} -B -q test -Dtest=TaxPolicyTest,PriceServiceTest",
+        coverage_cmd=f"{maven} -B -q jacoco:report",
+    )
+
+
+def _run_pipeline(project: Path, run_dir: Path, maven: str, llm: StubLLM, target: Path = TARGET):
     result = generate_test_for_file(
-        java_file_path=str(project / TARGET),
+        java_file_path=str(project / target),
         java_project_path=str(project),
         output_dir=str(run_dir),
         llm_client=llm,
     )
-    config = EvaluationConfig(
-        compile_cmd=f"{maven} -B -q test-compile",
-        test_cmd=f"{maven} -B -q test",
-        coverage_cmd=f"{maven} -B -q jacoco:report",
+    return evaluate_run(
+        run_dir,
+        _config(maven),
+        project,
+        generation_result=result,
+        java_file=target.as_posix(),
     )
-    return evaluate_run(run_dir, config, project, generation_result=result)
 
 
 def test_real_java_parser_loads():
@@ -122,3 +158,40 @@ def test_uncompilable_test_is_reported_with_javac_errors(java_project, tmp_path,
     assert metrics.compile_pass is False
     assert metrics.failure_type == "compile_failed"
     assert any("missingMethod" in error for error in metrics.compile_errors), metrics.compile_errors
+
+
+def test_submodule_without_a_root_build(java_project, tmp_path, maven):
+    """The test must be staged in its module, not at the repository root."""
+    repository = tmp_path / "repository"
+    shutil.copytree(java_project, repository / "java")
+
+    metrics = _run_pipeline(
+        repository, tmp_path / "run", maven, StubLLM(VALID_TEST), target=Path("java") / TARGET
+    )
+
+    assert metrics.test_pass, metrics.failure_message
+    assert metrics.coverage_pct == 100.0
+
+
+def test_disabled_tests_do_not_count_as_a_pass(java_project, tmp_path, maven):
+    disabled = VALID_TEST.replace(
+        "class PriceServiceTest", "@org.junit.jupiter.api.Disabled\nclass PriceServiceTest"
+    )
+
+    metrics = _run_pipeline(java_project, tmp_path / "run", maven, StubLLM(disabled))
+
+    assert metrics.compile_pass is True
+    assert metrics.test_pass is False
+    assert metrics.failure_type == "no_tests_run"
+
+
+def test_baseline_detects_a_project_that_cannot_run_junit5(java_project, maven):
+    assert check_baseline(java_project, TARGET.as_posix(), _config(maven)) is None
+
+    pom = java_project / "pom.xml"
+    without_junit = re.sub(r"<dependencies>.*</dependencies>", "", pom.read_text(), flags=re.DOTALL)
+    pom.write_text(without_junit)
+
+    problem = check_baseline(java_project, TARGET.as_posix(), _config(maven))
+    assert problem is not None
+    assert "org.junit.jupiter.api" in problem
