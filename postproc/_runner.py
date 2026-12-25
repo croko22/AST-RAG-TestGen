@@ -1,8 +1,8 @@
 """
 Shared subprocess runner for post-processing and benchmark modules.
 
-Consolidates duplicated shell execution, test staging, and output parsing
-from postproc/validator.py and benchmark/evaluator.py into a single module.
+Consolidates shell execution, test staging, and tool output parsing into a
+single module.
 """
 
 from __future__ import annotations
@@ -139,26 +139,6 @@ def get_toolchain_version(tool: str, flag: str = "-version") -> str:
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
     return "unknown"
-
-
-def classify_output(output: str) -> tuple[list[str], list[str]]:
-    """Classify compilation output into error and warning lines."""
-    errors: list[str] = []
-    warnings: list[str] = []
-    if not output:
-        return errors, warnings
-
-    for line in output.splitlines():
-        line_stripped = line.strip()
-        if not line_stripped:
-            continue
-        lower = line_stripped.lower()
-        if "error" in lower and "warning" not in lower:
-            errors.append(line_stripped)
-        elif "warning" in lower:
-            warnings.append(line_stripped)
-
-    return errors, warnings
 
 
 def parse_test_totals(output: str) -> tuple[int, int, int]:

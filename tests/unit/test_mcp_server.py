@@ -239,6 +239,107 @@ class TestCoverageSuggestionsHandler:
         assert result["quality"]["trivial_flag"] is True
         assert len(result["suggestions"]) > 0
 
+    def test_coverage_reports_an_explicit_reason_when_evaluation_is_off(self, tmp_path):
+        from mcp_server.server import _handle_coverage_suggestions
+
+        test_file = tmp_path / "ServiceTest.java"
+        test_file.write_text("@Test\npublic void testFoo() {\n  assertEquals(1, 1);\n}\n")
+
+        mock_config = MagicMock()
+        mock_config.postproc.quality_threshold = 0.5
+        mock_config.postproc.auto_compile = False
+        mock_config.postproc.compile_cmd = "mvn compile"
+        mock_config.postproc.auto_run = False
+        mock_config.postproc.test_cmd = "mvn test"
+        mock_config.postproc.coverage_cmd = "mvn jacoco:report"
+
+        result = _handle_coverage_suggestions(str(test_file), str(tmp_path), mock_config)
+
+        assert result["status"] == "ok"
+        assert result["compile"] is None
+        assert result["test_run"] is None
+        assert result["coverage"] is not None
+        assert result["coverage"]["line_pct"] is None
+        assert result["coverage"]["reason"] == "coverage_cmd_not_configured"
+
+    def test_coverage_comes_from_the_shared_evaluator(self, tmp_path, monkeypatch):
+        from mcp_server.server import _handle_coverage_suggestions
+        from postproc._runner import CommandResult
+
+        test_file = tmp_path / "ServiceTest.java"
+        test_file.write_text(
+            "package a;\n@Test public void testFoo() { assertEquals(1, 1); }\n", encoding="utf-8"
+        )
+        outputs = iter(
+            [
+                CommandResult(True, "", "", 0),
+                CommandResult(True, "Tests run: 2, Failures: 0, Errors: 0", "", 0),
+                CommandResult(True, "", "", 0),
+            ]
+        )
+
+        def fake_run_command(cmd: str, cwd, **kwargs) -> CommandResult:
+            result = next(outputs)
+            if "jacoco" in cmd.lower():
+                jacoco = cwd / "target" / "site" / "jacoco"
+                jacoco.mkdir(parents=True, exist_ok=True)
+                (jacoco / "jacoco.xml").write_text(
+                    '<report><counter type="LINE" missed="1" covered="3"/>'
+                    '<counter type="BRANCH" missed="1" covered="1"/></report>',
+                    encoding="utf-8",
+                )
+            return result
+
+        monkeypatch.setattr("benchmark.evaluator.run_command", fake_run_command)
+        mock_config = MagicMock()
+        mock_config.postproc.quality_threshold = 0.5
+        mock_config.postproc.auto_compile = True
+        mock_config.postproc.compile_cmd = "mvn compile"
+        mock_config.postproc.auto_run = True
+        mock_config.postproc.test_cmd = "mvn test"
+        mock_config.postproc.coverage_cmd = "mvn jacoco:report"
+
+        result = _handle_coverage_suggestions(str(test_file), str(tmp_path), mock_config)
+
+        assert result["status"] == "ok"
+        assert result["compile"]["success"] is True
+        assert result["test_run"]["success"] is True
+        assert result["test_run"]["passed"] == 2
+        assert result["test_run"]["test_count"] == 2
+        assert result["coverage"]["line_pct"] == 75.0
+        assert result["coverage"]["branch_pct"] == 50.0
+        assert result["coverage"]["source"] == "jacoco_xml"
+        assert result["coverage"]["reason"] is None
+
+    def test_compile_failure_reports_an_explicit_coverage_reason(self, tmp_path, monkeypatch):
+        from mcp_server.server import _handle_coverage_suggestions
+        from postproc._runner import CommandResult
+
+        test_file = tmp_path / "ServiceTest.java"
+        test_file.write_text("@Test\npublic void testFoo() {}\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "benchmark.evaluator.run_command",
+            lambda cmd, cwd, **kwargs: CommandResult(
+                False, "[ERROR] /x/ServiceTest.java:[1,1] cannot find symbol", "", 1
+            ),
+        )
+        mock_config = MagicMock()
+        mock_config.postproc.quality_threshold = 0.5
+        mock_config.postproc.auto_compile = True
+        mock_config.postproc.compile_cmd = "mvn compile"
+        mock_config.postproc.auto_run = True
+        mock_config.postproc.test_cmd = "mvn test"
+        mock_config.postproc.coverage_cmd = "mvn jacoco:report"
+
+        result = _handle_coverage_suggestions(str(test_file), str(tmp_path), mock_config)
+
+        assert result["status"] == "ok"
+        assert result["compile"]["success"] is False
+        assert result["compile"]["errors"]
+        assert result["test_run"] is None
+        assert result["coverage"]["line_pct"] is None
+        assert result["coverage"]["reason"] == "compile_failed"
+
 
 class TestMCPServerImport:
     def test_missing_fastmcp_raises_helpful_error(self, monkeypatch):
