@@ -316,6 +316,11 @@ def _git_is_dirty(repo_root: Path) -> bool | None:
     return bool(output) if output is not None else None
 
 
+def _is_environment_failure(result: RunResult) -> bool:
+    """The project could not run tests, so the run says nothing about the model."""
+    return result.metrics.failure_type == "environment_failure"
+
+
 def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
     total = len(results)
     if total == 0:
@@ -325,6 +330,7 @@ def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
             "success_rate": 0.0,
             "timeout_count": 0,
             "error_count": 0,
+            "environment_failure_count": 0,
             "avg_latency_ms": 0,
             "avg_coverage_pct": 0.0,
             "avg_branch_coverage_pct": 0.0,
@@ -337,6 +343,8 @@ def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
     success_count = sum(1 for r in results if r.status == "ok")
     timeout_count = sum(1 for r in results if r.status == "timeout")
     error_count = sum(1 for r in results if r.status == "error")
+    environment_failures = sum(1 for r in results if _is_environment_failure(r))
+    evaluated = total - environment_failures
 
     latencies = [r.latency_ms for r in results if r.status == "ok"]
     avg_latency = sum(latencies) / len(latencies) if latencies else 0
@@ -363,14 +371,15 @@ def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
     return {
         "total_runs": total,
         "success_count": success_count,
-        "success_rate": success_count / total,
+        "success_rate": success_count / evaluated if evaluated else 0.0,
         "timeout_count": timeout_count,
         "error_count": error_count,
+        "environment_failure_count": environment_failures,
         "avg_latency_ms": int(avg_latency),
         "avg_coverage_pct": round(avg_coverage, 2),
         "avg_branch_coverage_pct": round(avg_branch, 2),
         "avg_quality_score": round(avg_quality, 4),
-        "trivial_rate": trivial_count / total,
+        "trivial_rate": trivial_count / evaluated if evaluated else 0.0,
         "avg_mutation_score_pct": round(avg_mutation, 2),
         "mutation_data_count": mutation_count,
     }
@@ -763,6 +772,8 @@ def export_thesis_metrics_csv(
     entry_stats: dict[tuple[str, str], dict[str, Any]] = {}
 
     for result in results:
+        if _is_environment_failure(result):
+            continue
         key = (result.provider, result.model)
         if key not in entry_stats:
             entry_stats[key] = {

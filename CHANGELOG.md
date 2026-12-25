@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Evaluate each generated test without the project's human tests, in the correct Maven module
+- Fix JaCoCo parsing, which reported the first method's coverage instead of the total; coverage and
+  mutation are now limited to the class under test
+- Add the `environment_failure` and `no_tests_run` failure types
 - Make `pyproject.toml` the only dependency list, add `uv.lock`, and remove `requirements.txt`
 - Add an end-to-end smoke test with the real Java parser and Maven, run in CI
 - Documentation overhaul: fix repository URLs, add CHANGELOG, CONTRIBUTING, and LICENSE files

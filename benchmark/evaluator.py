@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import re
-import shutil
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from benchmark.isolation import (
+    build_dir,
+    copy_without_human_tests,
+    executed_test_count,
+    is_maven_project,
+    locate_target,
+    runs_maven,
+    select_only_test,
+)
 from benchmark.schemas import EvaluationConfig
 from benchmark.types import EvalMetrics, PipelineTimings, RunResult
 from postproc._runner import CommandResult, run_command, stage_test_file
@@ -25,15 +33,20 @@ def evaluate_run(
     eval_config: EvaluationConfig,
     project_root: Path | str,
     generation_result: GenerationResult | None = None,
+    java_file: str | None = None,
 ) -> EvalMetrics:
     """
     Execute evaluation commands for a generated test run.
+
+    The project's own tests are not part of the evaluation.
 
     Args:
         run_dir: Directory containing the generated test file
         eval_config: Evaluation commands from manifest
         project_root: Root directory of the Java project
         generation_result: Optional generation result with per-step timings
+        java_file: Class under test, relative to project_root. Selects the Maven
+            module and limits coverage and mutation to that class.
 
     Returns:
         EvalMetrics with compile_pass, test_pass, coverage_pct, and failure info
@@ -68,12 +81,16 @@ def evaluate_run(
         temp_path = Path(temp_test_dir.name)
 
         project_root_path = Path(project_root)
-        if (project_root_path / "pom.xml").exists():
-            shutil.copytree(project_root_path, temp_path, dirs_exist_ok=True)
+        target = locate_target(java_file)
+        is_maven = is_maven_project(project_root_path, target)
+        if is_maven:
+            copy_without_human_tests(project_root_path, temp_path)
 
-        stage_test_file(test_file, temp_path)
+        module_path = temp_path / target.module
+        staged_test = stage_test_file(test_file, module_path)
+        work_dir = build_dir(temp_path, target)
 
-        compile_result = run_command(eval_config.compile_cmd, temp_path)
+        compile_result = run_command(eval_config.compile_cmd, work_dir)
         if not compile_result.success:
             combined_output = _combine_output(compile_result)
             diagnostics = parse_javac_diagnostics(combined_output)
@@ -100,7 +117,7 @@ def evaluate_run(
                 compile_errors=compile_errors,
             )
 
-        test_result = run_command(eval_config.test_cmd, temp_path)
+        test_result = run_command(select_only_test(eval_config.test_cmd, test_file.stem), work_dir)
         if not test_result.success:
             combined_output = _combine_output(test_result)
             test_errors = _error_lines(combined_output)
@@ -121,17 +138,40 @@ def evaluate_run(
                 compile_errors=test_errors,
             )
 
+        test_sources = module_path / "src" / "test" / "java"
+        test_class = ".".join(staged_test.relative_to(test_sources).with_suffix("").parts)
+        if (
+            is_maven
+            and runs_maven(eval_config.test_cmd)
+            and not executed_test_count(module_path, test_class)
+        ):
+            return EvalMetrics(
+                compile_pass=True,
+                test_pass=False,
+                failure_type="no_tests_run",
+                failure_message=f"The test command succeeded without running {test_class}",
+                assertion_count=quality.assertion_count,
+                test_count=quality.test_count,
+                trivial_flag=quality.trivial_flag,
+                quality_score=quality_score,
+                timings=timings,
+                generation_time_ms=generation_time_ms,
+            )
+
         coverage_pct: float | None = None
         branch_coverage_pct: float | None = None
         coverage_source: str | None = None
         coverage_reason: str | None = None
 
         if eval_config.coverage_cmd:
-            coverage_result = run_command(eval_config.coverage_cmd, temp_path)
+            coverage_result = run_command(
+                select_only_test(eval_config.coverage_cmd, test_file.stem), work_dir
+            )
             coverage_pct, branch_coverage_pct, coverage_source, coverage_reason = _extract_coverage(
-                project_path=temp_path,
+                project_path=module_path,
                 coverage_stdout=coverage_result.stdout,
                 jacoco_path=eval_config.jacoco_path,
+                class_name=target.class_name,
             )
         else:
             coverage_reason = "coverage_cmd_not_configured"
@@ -142,9 +182,9 @@ def evaluate_run(
 
         if eval_config.run_pit or eval_config.pit_cmd:
             if eval_config.pit_cmd:
-                run_command(eval_config.pit_cmd, temp_path)
-            pit_report_dir = temp_path / (eval_config.pit_path or "target/pit-reports")
-            pit_data = parse_pit_report(str(pit_report_dir))
+                run_command(eval_config.pit_cmd, work_dir)
+            pit_report_dir = module_path / (eval_config.pit_path or "target/pit-reports")
+            pit_data = parse_pit_report(str(pit_report_dir), class_name=target.class_name)
             if pit_data is not None:
                 mutation_score_pct = pit_data.get("mutation_score_pct")
                 killed_mutations = pit_data.get("killed_mutations")
@@ -193,12 +233,19 @@ def _extract_coverage(
     project_path: Path,
     coverage_stdout: str,
     jacoco_path: str | None = None,
+    class_name: str | None = None,
 ) -> tuple[float | None, float | None, str | None, str | None]:
     jacoco_xml_path = _find_jacoco_xml(project_path, jacoco_path)
     if jacoco_xml_path is not None:
-        cov = parse_coverage(jacoco_xml_path)
+        cov = parse_coverage(jacoco_xml_path, class_name)
         if cov.line_pct is not None:
             return cov.line_pct, cov.branch_pct, "jacoco_xml", None
+        if class_name is not None:
+            return None, None, None, "target_class_not_in_report"
+
+    if class_name is not None:
+        # Percentages printed by a build cannot be attributed to one class.
+        return None, None, None, "coverage_unavailable"
 
     fallback = _extract_coverage_from_stdout(coverage_stdout)
     if fallback is not None:

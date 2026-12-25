@@ -121,7 +121,8 @@ def run_tests(
                 pass
 
 
-def parse_coverage(jacoco_xml: Path) -> CoverageResult:
+def parse_coverage(jacoco_xml: Path, class_name: str | None = None) -> CoverageResult:
+    """Read JaCoCo totals for the project, or for one class and its nested classes."""
     if not jacoco_xml.exists():
         return CoverageResult()
 
@@ -130,8 +131,9 @@ def parse_coverage(jacoco_xml: Path) -> CoverageResult:
     except (ET.ParseError, OSError, UnicodeDecodeError):
         return CoverageResult()
 
-    line_pct, missed_lines, covered_lines = _extract_counter(root, "LINE")
-    branch_pct, missed_branches, covered_branches = _extract_counter(root, "BRANCH")
+    scopes = [root] if class_name is None else _class_elements(root, class_name)
+    line_pct, missed_lines, covered_lines = _extract_counter(scopes, "LINE")
+    branch_pct, missed_branches, covered_branches = _extract_counter(scopes, "BRANCH")
 
     return CoverageResult(
         line_pct=line_pct,
@@ -143,20 +145,29 @@ def parse_coverage(jacoco_xml: Path) -> CoverageResult:
     )
 
 
-def _extract_counter(root: ET.Element, counter_type: str) -> tuple[float | None, int, int]:
-    for counter in root.iter("counter"):
-        if counter.attrib.get("type") == counter_type:
+def _class_elements(root: ET.Element, class_name: str) -> list[ET.Element]:
+    path = class_name.replace(".", "/")
+    return [
+        element
+        for element in root.iter("class")
+        if element.get("name") == path or element.get("name", "").startswith(f"{path}$")
+    ]
+
+
+def _extract_counter(scopes: list[ET.Element], counter_type: str) -> tuple[float | None, int, int]:
+    """Sum the counters that belong directly to each scope, not to its children."""
+    missed = covered = 0
+    for scope in scopes:
+        for counter in scope.findall("counter"):
+            if counter.get("type") != counter_type:
+                continue
             try:
-                missed = int(counter.attrib.get("missed", "0"))
-                covered = int(counter.attrib.get("covered", "0"))
+                missed += int(counter.get("missed", "0"))
+                covered += int(counter.get("covered", "0"))
             except ValueError:
                 return None, 0, 0
 
-            total = missed + covered
-            if total <= 0:
-                return None, missed, covered
-
-            pct = (covered / total) * 100.0
-            return pct, missed, covered
-
-    return None, 0, 0
+    total = missed + covered
+    if total <= 0:
+        return None, missed, covered
+    return (covered / total) * 100.0, missed, covered

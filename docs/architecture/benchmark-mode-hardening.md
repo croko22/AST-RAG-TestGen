@@ -22,7 +22,25 @@ Benchmark mode now runs a manifest preflight pass before planning/execution.
 If any `error` finding exists, benchmark mode exits with non-zero status and prints remediation hints.
 Warnings are surfaced but do not block execution.
 
+## Evaluation Isolation
+
+A run measures only its generated test.
+
+- The evaluation copy leaves out Java, Kotlin, Groovy and Scala files under `src/test/<language>`, including
+  human helper classes, and every previous Maven `target` directory. Test resources are kept.
+- The generated test is staged in the Maven module of its target class. Commands run from the
+  project root, or from the module when the root has no `pom.xml`.
+- A `-Dtest=...` list in `test_cmd` or `coverage_cmd` is replaced with the generated class.
+- A run fails with `no_tests_run` if Maven succeeds without running the generated test.
+- Before any LLM call, each project module must compile and run a trivial JUnit 5 test. If it
+  cannot, its runs are recorded as `environment_failure` and left out of `success_rate`.
+
+Limitation: projects that configure a non-standard test source directory are not stripped.
+
 ## Coverage Fidelity Behavior
+
+When the target is under `src/main/java`, coverage and mutation include only the target class and
+its nested classes. The stdout fallback below applies only when the target class is unknown.
 
 When `evaluation.coverage_cmd` is configured and compile/test succeed:
 

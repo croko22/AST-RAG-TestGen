@@ -247,3 +247,37 @@ class TestParseTestTotals:
         assert passed == 0
         assert failed == 0
         assert errors == 0
+
+    NESTED_REPORT = """<report name="p">
+      <package name="a">
+        <class name="a/Foo">
+          <method name="m"><counter type="LINE" missed="0" covered="1"/></method>
+          <counter type="LINE" missed="4" covered="4"/>
+        </class>
+        <class name="a/Foo$Inner"><counter type="LINE" missed="2" covered="0"/></class>
+        <class name="a/FooBar"><counter type="LINE" missed="0" covered="50"/></class>
+        <counter type="LINE" missed="6" covered="54"/>
+      </package>
+      <counter type="LINE" missed="6" covered="54"/>
+    </report>"""
+
+    def test_project_total_is_not_the_first_method_counter(self, tmp_path):
+        xml_path = tmp_path / "jacoco.xml"
+        xml_path.write_text(self.NESTED_REPORT)
+
+        assert parse_coverage(xml_path).line_pct == 90.0
+
+    def test_scoped_to_class_and_its_nested_classes(self, tmp_path):
+        xml_path = tmp_path / "jacoco.xml"
+        xml_path.write_text(self.NESTED_REPORT)
+
+        result = parse_coverage(xml_path, class_name="a.Foo")
+
+        assert (result.missed_lines, result.covered_lines) == (6, 4)
+        assert result.line_pct == 40.0
+
+    def test_unknown_class_has_no_coverage(self, tmp_path):
+        xml_path = tmp_path / "jacoco.xml"
+        xml_path.write_text(self.NESTED_REPORT)
+
+        assert parse_coverage(xml_path, class_name="a.Missing").line_pct is None
