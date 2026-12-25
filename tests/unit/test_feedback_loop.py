@@ -39,9 +39,7 @@ def _run(tmp_path, **kwargs):
     with (
         patch("orchestration.generator._parse_java_file", return_value=kwargs.pop("parsed")),
         patch("orchestration.generator._resolve_dependencies", return_value=[]),
-        patch(
-            "orchestration.generator._build_prompt", return_value=("code", "ctx")
-        ) as mock_build,
+        patch("orchestration.generator._build_prompt", return_value=("code", "ctx")) as mock_build,
         patch(
             "orchestration.generator._generate_test_with_llm",
             return_value="public class Test {}",

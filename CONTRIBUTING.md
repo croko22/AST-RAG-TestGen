@@ -29,7 +29,10 @@ report bugs, request features, or ask questions. When reporting a bug, include:
    conda env create -f environment.yml
    conda activate ast-rag-testgen
 
-   # Option B: pip with dev dependencies
+   # Option B: uv with locked versions, same as CI
+   uv sync --locked --extra dev
+
+   # Option C: pip with dev dependencies
    pip install -e .[dev]
    ```
 
@@ -58,6 +61,9 @@ pytest -m unit
 
 # Only integration tests
 pytest -m integration
+
+# End-to-end smoke test (needs Maven and JDK 17+; no LLM calls)
+pytest -m smoke --no-cov
 
 # With coverage report
 pytest --cov=core --cov=llm --cov-report=html

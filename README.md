@@ -271,8 +271,8 @@ AST-RAG-TestGen/
 │       └── CalculatorService.java   # Service combining Calculator + StringUtils
 ├── main.py                  # Main entry point (46 lines)
 ├── pyproject.toml           # Project configuration
-├── requirements.txt         # Pip dependencies
-├── environment.yml          # Conda dependencies
+├── uv.lock                  # Locked dependency versions
+├── environment.yml          # Conda environment (installs from pyproject.toml)
 ├── .env.template            # API key template
 └── tests_generados/         # Output directory
 ```
