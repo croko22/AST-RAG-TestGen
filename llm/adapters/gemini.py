@@ -1,13 +1,16 @@
 """
 Gemini (Google) adapter for LLM client.
 
-This module provides the Gemini adapter implementation.
+This module provides the Gemini adapter implementation using the Google Gen AI
+SDK (``google-genai``), the current official SDK that replaces the deprecated
+``google-generativeai`` package.
 """
 
 from __future__ import annotations
 
 try:
-    import google.generativeai as genai
+    from google import genai
+    from google.genai import types
 
     GEMINI_AVAILABLE = True
 except ImportError:
@@ -27,10 +30,19 @@ class GeminiAdapter(BaseLLMAdapter):
         """
         super().__init__(config)
         if not GEMINI_AVAILABLE:
-            raise ImportError("google-generativeai package is not installed")
+            raise ImportError("google-genai package is not installed")
 
-        genai.configure(api_key=config.api_key)
-        self.model = genai.GenerativeModel(config.model)
+        self.client = genai.Client(api_key=config.api_key)
+
+    def _model_id(self) -> str:
+        """Return the Gemini model id without any provider prefix.
+
+        Accepts both ``gemini-2.5-flash`` and ``gemini/gemini-2.5-flash``.
+        """
+        model = self.config.model
+        if "/" in model:
+            model = model.split("/", 1)[1]
+        return model
 
     def generate_test(self, code_under_test: str, dependency_context: str) -> str:
         """Generate a unit test for the given code.
@@ -45,16 +57,15 @@ class GeminiAdapter(BaseLLMAdapter):
         system_prompt = self.build_system_prompt()
         user_prompt = self.build_user_prompt(code_under_test, dependency_context)
 
-        # Gemini doesn't support system prompt in the same way, so we prepend it
-        full_prompt = f"{system_prompt}\n\n{user_prompt}"
-
-        response = self.model.generate_content(
-            full_prompt,
-            generation_config=genai.types.GenerationConfig(
+        response = self.client.models.generate_content(
+            model=self._model_id(),
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
                 max_output_tokens=self.config.max_tokens,
                 temperature=self.config.temperature,
                 top_p=self.config.top_p,
             ),
         )
 
-        return response.text
+        return response.text or ""

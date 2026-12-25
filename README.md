@@ -270,7 +270,7 @@ AST-RAG-TestGen/
 │       ├── StringUtils.java        # String utility methods
 │       └── CalculatorService.java   # Service combining Calculator + StringUtils
 ├── main.py                  # Main entry point (46 lines)
-├── pyproject.toml           # Project configuration
+├── pyproject.toml           # Project configuration + dependencies
 ├── uv.lock                  # Locked dependency versions
 ├── environment.yml          # Conda environment (installs from pyproject.toml)
 ├── .env.template            # API key template
@@ -322,26 +322,37 @@ Detailed architecture and design documentation is available in `docs/`:
 
 ## Dependencies
 
+Dependencies are declared in `pyproject.toml` (single source of truth) and
+locked in `uv.lock` for reproducible runs. See `pyproject.toml` for the exact
+version ranges.
+
 ### Runtime
 
 - Python >= 3.11
-- tree-sitter >= 0.22.0
-- tree-sitter-java
-- openai >= 1.0.0
-- anthropic >= 0.18.0
-- zhipuai >= 2.0.0
-- google-generativeai >= 0.8.0
-- pydantic >= 2.0.0
-- python-dotenv >= 1.0.0
-- pathspec >= 0.11.0
+- tree-sitter (>=0.27,<0.28)
+- tree-sitter-java (>=0.23,<0.24)
+- openai (>=3.76,<4)
+- anthropic (>=2.25,<3)
+- google-genai (>=3.12,<4)
+- pydantic (>=2.14,<3)
+- pydantic-settings (>=2.16,<3)
+- python-dotenv (>=1.2,<2)
+- pathspec (>=1.1,<2)
+- rich (>=15,<16)
+- typer (>=0.29,<1)
+
+GLM (Zhipu AI) uses the `openai` SDK against Zhipu's OpenAI-compatible
+endpoint — no vendor-specific SDK is needed. Optional extras: `[rag]`
+(chromadb, sentence-transformers) and `[mcp]` (fastmcp).
 
 ### Development
 
-- mypy >= 1.0.0
-- ruff >= 0.1.0
-- pytest >= 7.4.0
-- pytest-cov >= 4.1.0
-- pytest-mock >= 3.11.0
+- mypy (>=2.5,<3)
+- ruff (>=0.17,<0.18)
+- pytest (>=9.2,<10)
+- pytest-cov (>=7.1,<8)
+- pytest-mock (>=3.17,<4)
+- pre-commit (>=4.7,<5)
 
 ## Known Limitations
 

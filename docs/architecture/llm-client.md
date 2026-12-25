@@ -10,8 +10,8 @@ Provide a unified interface to multiple LLM providers for test generation.
 |----------|-----|---------------|-----------|
 | Anthropic | `anthropic` | `claude-3-5-sonnet-20241022` | Native |
 | OpenAI | `openai` | `gpt-4-turbo` | Native |
-| GLM (Zhipu AI) | `zhipuai` | `glm-5-turbo` | OpenAI-compatible |
-| Gemini | `google-generativeai` | `gemini-2.0-flash` | Native (different) |
+| GLM (Zhipu AI) | `openai` (custom base) | `glm-5-turbo` | OpenAI-compatible |
+| Gemini | `google-genai` | `gemini-2.0-flash` | Native (different) |
 | OpenRouter | `openai` (custom base) | `anthropic/claude-3.5-sonnet` | OpenAI-compatible |
 | NVIDIA NIM | `openai` (custom base) | `meta/llama-3.3-70b-instruct` | OpenAI-compatible |
 
@@ -83,6 +83,8 @@ return response.choices[0].message.content
 - `base_url`: `https://integrate.api.nvidia.com/v1`
 
 ### GLM (Zhipu AI)
+Uses the shared `openai` SDK against Zhipu's OpenAI-compatible endpoint:
+- `base_url`: `https://open.bigmodel.cn/api/paas/v4`
 ```python
 response = self._client.chat.completions.create(
     model=model,
@@ -94,19 +96,20 @@ response = self._client.chat.completions.create(
 ```
 
 ### Gemini
+Uses the Google Gen AI SDK (`google-genai`). Model ids may be prefixed
+(`gemini/gemini-2.5-flash`); the adapter strips the prefix.
 ```python
-model = self._client.GenerativeModel(model)
-combined_prompt = f"{system_prompt}\n\n{user_prompt}"  # No separate system field
-
-response = model.generate_content(
-    combined_prompt,
-    generation_config={
-        "max_output_tokens": max_tokens,
-        "temperature": temperature,
-        "top_p": top_p,
-    },
+response = self._client.models.generate_content(
+    model=model,
+    contents=user_prompt,
+    config=types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        max_output_tokens=max_tokens,
+        temperature=temperature,
+        top_p=top_p,
+    ),
 )
-return response.text
+return response.text or ""
 ```
 
 ## Prompts

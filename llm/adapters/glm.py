@@ -1,19 +1,22 @@
 """
 GLM (Zhipu AI) adapter for LLM client.
 
-This module provides the GLM adapter implementation.
+Zhipu AI exposes an OpenAI-compatible chat completions endpoint, so this
+adapter uses the shared ``openai`` SDK instead of a vendor-specific package.
 """
 
 from __future__ import annotations
 
 try:
-    import zhipuai
+    import openai
 
     GLM_AVAILABLE = True
 except ImportError:
     GLM_AVAILABLE = False
 
 from llm.adapters.base import BaseLLMAdapter, LLMAdapterConfig
+
+ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
 
 
 class GLMAdapter(BaseLLMAdapter):
@@ -27,9 +30,14 @@ class GLMAdapter(BaseLLMAdapter):
         """
         super().__init__(config)
         if not GLM_AVAILABLE:
-            raise ImportError("zhipuai package is not installed")
+            raise ImportError("openai package is not installed")
 
-        self.client = zhipuai.ZhipuAI(api_key=config.api_key)
+        base_url = config.base_url or ZHIPU_BASE_URL
+
+        self.client = openai.OpenAI(
+            api_key=config.api_key,
+            base_url=base_url,
+        )
 
     def generate_test(self, code_under_test: str, dependency_context: str) -> str:
         """Generate a unit test for the given code.
