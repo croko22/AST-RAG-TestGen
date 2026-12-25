@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from functools import lru_cache
 from typing import Any
 
+from core.parsing.models import ParsedJavaClass
 from core.parsing.parser import JavaParser
 
 _TYPES = {
@@ -58,6 +59,15 @@ def public_methods(source: str) -> list[str]:
     for node in _top_level_types(source):
         lines.extend(_public_method_lines(node, _name(node)))
     return lines
+
+
+def format_declarations(parsed: ParsedJavaClass, title: str | None = None) -> str:
+    """Render a class as its declarations, without its implementation."""
+    lines = [f"// {title or parsed.name}"]
+    if parsed.package:
+        lines += [f"package {parsed.package};", ""]
+    lines += [outline(parsed.content), ""]
+    return "\n".join(lines)
 
 
 def _top_level_types(source: str) -> list[Any]:

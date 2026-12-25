@@ -3,35 +3,28 @@
 from argparse import Namespace
 from pathlib import Path
 
+import pytest
+
 import main
 from cli.parser import build_arg_parser
 
 
 class TestMainCli:
-    def test_feature_flags_default_to_disabled(self):
-        """Experimental flags are disabled unless explicitly provided."""
+    @pytest.mark.parametrize("flag", ["--enable-metainfo-db", "--enable-reftest-parity"])
+    def test_removed_feature_flags_are_not_accepted(self, flag):
+        parser = build_arg_parser()
+
+        with pytest.raises(SystemExit):
+            parser.parse_args(["service.java", "project/", flag])
+
+    def test_generation_flags_keep_their_defaults(self):
         parser = build_arg_parser()
 
         args = parser.parse_args(["service.java", "project/"])
 
-        assert args.enable_metainfo_db is False
-        assert args.enable_reftest_parity is False
-
-    def test_feature_flags_can_be_enabled_explicitly(self):
-        """Experimental flags can be enabled from CLI."""
-        parser = build_arg_parser()
-
-        args = parser.parse_args(
-            [
-                "service.java",
-                "project/",
-                "--enable-metainfo-db",
-                "--enable-reftest-parity",
-            ]
-        )
-
-        assert args.enable_metainfo_db is True
-        assert args.enable_reftest_parity is True
+        assert args.java_file == "service.java"
+        assert args.project_path == "project/"
+        assert args.print is False
 
     def test_main_exits_when_java_file_is_missing(self, monkeypatch, capsys):
         args = Namespace(
@@ -41,8 +34,6 @@ class TestMainCli:
             max_deps=10,
             provider="anthropic",
             model="claude-3-5-sonnet-20241022",
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 
@@ -71,8 +62,6 @@ class TestMainCli:
             max_deps=10,
             provider="anthropic",
             model="claude-3-5-sonnet-20241022",
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 
@@ -101,8 +90,6 @@ class TestMainCli:
             max_deps=3,
             provider="openai",
             model="gpt-4-turbo",
-            enable_metainfo_db=True,
-            enable_reftest_parity=True,
             print=True,
         )
 
@@ -120,8 +107,8 @@ class TestMainCli:
             assert kwargs["max_dependencies"] == 3
             assert kwargs["llm_provider"] == "openai"
             assert kwargs["llm_model"] == "gpt-4-turbo"
-            assert kwargs["enable_metainfo_db"] is True
-            assert kwargs["enable_reftest_parity"] is True
+            assert "enable_metainfo_db" not in kwargs
+            assert "enable_reftest_parity" not in kwargs
             from orchestration.generator import GenerationResult
 
             return GenerationResult(
@@ -148,8 +135,6 @@ class TestMainCli:
             max_deps=10,
             provider="anthropic",
             model="claude-3-5-sonnet-20241022",
-            enable_metainfo_db=False,
-            enable_reftest_parity=False,
             print=False,
         )
 

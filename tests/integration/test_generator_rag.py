@@ -1,290 +1,154 @@
-"""Integration tests for generator with RAG integration (T18)."""
+"""Integration tests: generation pipeline over a real Java project."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from pathlib import Path
 
-import pytest
+from core.parsing.parser import JavaParser
+from orchestration.generator import GenerationPipeline, generate_test_for_file
+from rag.pipeline import RAGConfig, RAGResult
+from rag.retriever import DependencyResolver, JavaFileRetriever
 
-from orchestration.generator import GenerationResult, generate_test_for_file
-
-JAVA_REPLY = "public class ServiceTest {}"
-
-
-@pytest.fixture
-def mock_output():
-    with patch("orchestration.generator.get_output") as mock_get:
-        out = MagicMock()
-        mock_get.return_value = out
-        yield out
+JAVA_REPLY = "package app;\n\npublic class ServiceTest {}"
 
 
-@pytest.fixture
-def mock_parsed():
-    p = MagicMock()
-    p.name = "UsuarioService"
-    p.content = "public class UsuarioService { private Repository repo; public String getData() { return repo.findAll(); } public void save(String data) { repo.save(data); } }"
-    p.file_path = "/mock/UsuarioService.java"
-    p.dependencies = []
-    p.imports = ["com.example.Repository"]
-    p.fields = []
-    p.methods = []
-    p.package = None
-    return p
+class FakeOutput:
+    def print_info(self, message: str) -> None:
+        pass
+
+    def print_success(self, message: str) -> None:
+        pass
 
 
-def _make_rag_mock(context: str, sources: dict | None = None):
-    m = MagicMock()
-    m.context = context
-    m.sources = sources or {}
-    return m
+class RecordingLLM:
+    def __init__(self, reply: str = JAVA_REPLY) -> None:
+        self.reply = reply
+        self.calls: list[tuple[str, str]] = []
+
+    def generate_test(self, code_under_test: str, dependency_context: str) -> str:
+        self.calls.append((code_under_test, dependency_context))
+        return self.reply
 
 
-def _patch_pipeline(
-    mock_parsed, dep_return=None, rag_return=None, prompt_return=None, llm_return=None
-):
-    dep_return = dep_return or []
-    prompt_return = prompt_return or ("code", "ctx")
-    llm_return = llm_return or "public class UsuarioServiceTest { @Test void test() {} }"
+class FakeRagPipeline:
+    def __init__(self, result: RAGResult) -> None:
+        self.result = result
+        self.calls: list[tuple[object, str]] = []
 
-    patches = [
-        patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-        patch("orchestration.generator._resolve_dependencies", return_value=dep_return),
-        patch("orchestration.generator._build_prompt", return_value=prompt_return),
-        patch("orchestration.generator._generate_test_with_llm", return_value=llm_return),
-    ]
-    if rag_return is not None:
-        mock_result = _make_rag_mock(rag_return[0], rag_return[1])
-        patches.insert(2, patch("rag.pipeline.RAGPipeline.retrieve", return_value=mock_result))
-    return patches
+    def retrieve(self, parsed_class, project_path):
+        self.calls.append((parsed_class, project_path))
+        return self.result
 
 
-class TestGeneratorRagVsAst:
-    def test_ast_only_no_rag(self, mock_output, mock_parsed, tmp_path):
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=False,
-            )
+def _write(root: Path, qualified_name: str, body: str) -> Path:
+    package, _, name = qualified_name.rpartition(".")
+    path = root / "src/main/java" / package.replace(".", "/") / f"{name}.java"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"package {package};\n{body}", encoding="utf-8")
+    return path
 
-        assert isinstance(result, GenerationResult)
+
+def _project(tmp_path: Path) -> Path:
+    _write(tmp_path, "app.Repository", "public interface Repository { String findAll(); }")
+    return _write(
+        tmp_path,
+        "app.Service",
+        "public class Service {\n"
+        "    private Repository repo;\n"
+        "    public String getData() { return repo.findAll(); }\n"
+        "}",
+    )
+
+
+def _pipeline(llm=None, rag=None, parser=None, retriever=None, resolver=None):
+    return GenerationPipeline(
+        parser=parser,
+        retriever=retriever,
+        resolver=resolver,
+        llm_client=llm or RecordingLLM(),
+        rag_pipeline=rag,
+        output=FakeOutput(),
+    )
+
+
+class TestPipelineOverRealProject:
+    def test_ast_only_resolves_project_context(self, tmp_path):
+        service = _project(tmp_path)
+        llm = RecordingLLM()
+
+        result = _pipeline(llm=llm).generate(str(service), str(tmp_path), str(tmp_path / "out"))
+
+        code_under_test, context = llm.calls[0]
+        assert "class Service" in code_under_test
+        assert "// Repository" in context
+        assert "String findAll();" in context
+        assert "// MÉTODOS PÚBLICOS DE Service" in context
         assert result.retrieval_strategy == "ast"
         assert result.context_sources == {}
+        assert (tmp_path / "out" / "ServiceTest.java").read_text(encoding="utf-8") == JAVA_REPLY
+        assert set(result.timings) >= {"parse_ms", "retrieval_ms", "prompt_ms", "llm_ms"}
 
-    def test_rag_enabled_uses_rag(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock(
-            "rag ctx",
-            {
-                "strategy": "hybrid",
-                "chunks_indexed": 10,
-                "results_retrieved": 3,
-                "top_scores": [0.9],
-            },
+    def test_rag_config_adds_retrieved_context(self, tmp_path):
+        service = _project(tmp_path)
+        llm = RecordingLLM()
+        rag = FakeRagPipeline(
+            RAGResult(
+                context="// retrieved chunk",
+                sources={"strategy": "hybrid", "chunks_indexed": 7, "results_retrieved": 2},
+            )
         )
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result),
-            patch("orchestration.generator._build_prompt", return_value=("code", "full ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-                retrieval_strategy="hybrid",
-            )
 
+        result = _pipeline(llm=llm, rag=rag).generate(
+            str(service),
+            str(tmp_path),
+            str(tmp_path / "out"),
+            rag_config=RAGConfig(alpha=0.7, retrieval_top_k=5, strategy="hybrid"),
+        )
+
+        assert rag.calls and rag.calls[0][0].name == "Service"
+        assert rag.calls[0][1] == str(tmp_path)
+        _, context = llm.calls[0]
+        assert "### CONTEXTO ADICIONAL (RAG" in context
+        assert "// retrieved chunk" in context
         assert result.retrieval_strategy == "hybrid"
-        assert result.context_sources["strategy"] == "hybrid"
-        assert result.context_sources["chunks_indexed"] == 10
+        assert result.context_sources == {
+            "strategy": "hybrid",
+            "chunks_indexed": 7,
+            "results_retrieved": 2,
+        }
 
+    def test_parser_is_called_once_and_resolver_is_injected(self, tmp_path):
+        service = _project(tmp_path)
+        real_parse = JavaParser().parse_file
+        paths: list[str] = []
 
-class TestGenerationResultTimings:
-    def test_timings_present_with_rag(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock("rag ctx", {})
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result),
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-            )
+        class CountingParser:
+            def parse_file(self, path: str):
+                paths.append(path)
+                return real_parse(path)
 
-        assert "parse_ms" in result.timings
-        assert "retrieval_ms" in result.timings
-        assert "prompt_ms" in result.timings
-        assert "llm_ms" in result.timings
+        retriever = JavaFileRetriever(str(tmp_path))
+        resolver = DependencyResolver(retriever)
+        llm = RecordingLLM()
 
-    def test_timings_present_without_rag(self, mock_output, mock_parsed, tmp_path):
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=False,
-            )
+        _pipeline(
+            llm=llm, parser=CountingParser(), retriever=retriever, resolver=resolver
+        ).generate(str(service), str(tmp_path), str(tmp_path / "out"))
 
-        assert "parse_ms" in result.timings
-        assert "retrieval_ms" in result.timings
-        assert "prompt_ms" in result.timings
-        assert "llm_ms" in result.timings
+        assert paths == [str(service)]
+        assert "// Repository" in llm.calls[0][1]
 
+    def test_default_collaborators_run_the_same_pipeline(self, tmp_path, monkeypatch):
+        service = _project(tmp_path)
+        llm = RecordingLLM()
+        monkeypatch.setattr("orchestration.generator.get_output", lambda: FakeOutput())
 
-class TestPromptBuilderReceivesRagContext:
-    def test_rag_context_passed_to_build_prompt(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock("rag data here", {})
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result),
-            patch(
-                "orchestration.generator._build_prompt", return_value=("code", "ctx")
-            ) as mock_build,
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-            )
+        result = generate_test_for_file(
+            java_file_path=str(service),
+            java_project_path=str(tmp_path),
+            output_dir=str(tmp_path / "out"),
+            llm_client=llm,
+        )
 
-        call_kwargs = mock_build.call_args
-        passed_rag = call_kwargs.kwargs.get("rag_context")
-        assert passed_rag == "rag data here"
-
-    def test_no_rag_context_when_disabled(self, mock_output, mock_parsed, tmp_path):
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch(
-                "orchestration.generator._build_prompt", return_value=("code", "ctx")
-            ) as mock_build,
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=False,
-            )
-
-        call_kwargs = mock_build.call_args
-        assert call_kwargs.kwargs.get("rag_context") is None
-
-
-class TestBackwardCompatibility:
-    def test_default_params_work(self, mock_output, mock_parsed, tmp_path):
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-            )
-
-        assert isinstance(result, GenerationResult)
+        assert "// Repository" in llm.calls[0][1]
         assert result.retrieval_strategy == "ast"
-        assert result.context_sources == {}
-
-    def test_generation_result_defaults(self):
-        r = GenerationResult(test_code="code", output_path="/out/Test.java")
-        assert r.timings == {}
-        assert r.retrieval_strategy == "ast"
-        assert r.context_sources == {}
-
-
-class TestRetrievalStrategySelection:
-    def test_ast_strategy(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock("ctx", {})
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result) as mock_rag,
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-                retrieval_strategy="ast",
-            )
-
-        mock_rag.assert_called_once()
-
-    def test_rag_strategy(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock("ctx", {})
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result) as mock_rag,
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-                retrieval_strategy="rag",
-            )
-
-        mock_rag.assert_called_once()
-        call_kwargs = mock_rag.call_args
-        assert call_kwargs.kwargs.get("strategy") == "rag" or (
-            len(call_kwargs.args) > 2 and call_kwargs.args[2] == "rag"
-        )
-
-    def test_hybrid_strategy(self, mock_output, mock_parsed, tmp_path):
-        rag_result = _make_rag_mock(
-            "ctx",
-            {
-                "strategy": "hybrid",
-                "chunks_indexed": 5,
-                "results_retrieved": 2,
-                "top_scores": [0.8],
-            },
-        )
-        with (
-            patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
-            patch("orchestration.generator._resolve_dependencies", return_value=[]),
-            patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result),
-            patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
-        ):
-            result = generate_test_for_file(
-                java_file_path="/mock/UsuarioService.java",
-                java_project_path=str(tmp_path),
-                output_dir=str(tmp_path / "out"),
-                rag_enabled=True,
-                retrieval_strategy="hybrid",
-            )
-
-        assert result.retrieval_strategy == "hybrid"
-        assert result.context_sources["strategy"] == "hybrid"

@@ -137,15 +137,5 @@ Examples:
         action="store_true",
         help="Print the generated test to stdout",
     )
-    parser.add_argument(
-        "--enable-metainfo-db",
-        action="store_true",
-        help="Enable experimental metainfo DB flow (default: disabled)",
-    )
-    parser.add_argument(
-        "--enable-reftest-parity",
-        action="store_true",
-        help="Enable experimental reftest parity flow (default: disabled)",
-    )
 
     return parser

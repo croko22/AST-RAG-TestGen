@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from core.parsing.models import MethodSignature
-from core.prompt_builder import PromptBuilder, build_test_prompt
+from core.prompt_builder import DEFAULT_MAX_DEPTH, PromptBuilder, build_test_prompt
 
 
 class TestPromptBuilder:
@@ -106,3 +106,42 @@ class TestPromptBuilder:
         # Context includes public methods + dependency signatures
         # With max_dependencies=0, no dependency method signatures are included
         assert isinstance(context, str)
+
+
+class TestBuildFromParsedClass:
+    def test_build_matches_the_file_based_prompt(self, retriever, resolver):
+        service_file = f"{retriever.project_root}/src/main/java/com/example/Service.java"
+        parsed = retriever.parse_file(service_file)
+        dependencies = resolver.resolve_class_dependencies(parsed, max_depth=DEFAULT_MAX_DEPTH)
+
+        code, context = PromptBuilder(retriever, resolver).build_prompt(service_file)
+        built_code, built_context = PromptBuilder().build(parsed, dependencies)
+
+        assert built_code == code
+        assert built_context == context
+
+    def test_build_needs_no_retriever_or_disk_access(self, retriever):
+        service_file = f"{retriever.project_root}/src/main/java/com/example/Service.java"
+        parsed = retriever.parse_file(service_file)
+
+        code, context = PromptBuilder().build(parsed)
+
+        assert code == parsed.content
+        assert "MÉTODOS PÚBLICOS" in context
+
+
+class TestPromptBuilderHonoursInjectedResolver:
+    def test_build_prompt_uses_the_injected_resolver_formatting(self, retriever):
+        from rag.retriever import DependencyResolver
+
+        class CustomResolver(DependencyResolver):
+            def format_signatures(self, parsed, title=None):
+                return f"// CUSTOM {title or parsed.name}\n    public void sentinel();\n"
+
+        service_file = f"{retriever.project_root}/src/main/java/com/example/Service.java"
+        builder = PromptBuilder(retriever, CustomResolver(retriever))
+
+        _, context = builder.build_prompt(service_file)
+
+        assert "// CUSTOM" in context
+        assert "public void sentinel();" in context

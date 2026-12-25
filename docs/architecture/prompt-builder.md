@@ -6,28 +6,35 @@ Assemble the dynamic prompt by combining code under test with extracted dependen
 
 ## Implementation
 
-`core/prompt_builder.py` - `PromptBuilder` class.
+`core/prompt_builder.py` — the pure `build_prompt` function and the
+`PromptBuilder` adapter.
 
 ## Key Method
 
 ```python
 def build_prompt(
-    self,
-    java_file_path: str,
+    parsed_class: ParsedJavaClass,
+    dependencies: Sequence[ParsedJavaClass] = (),
     max_dependencies: int = 10,
-    max_depth: int = 2,
-    ...
+    rag_context: str | None = None,
+    max_context_tokens: int = 4000,
+    feedback_context: str | None = None,
 ) -> tuple[str, str]:
     """Returns (code_under_test, dependency_context)"""
 ```
 
+The function reads no files and resolves nothing: the generation pipeline parses
+once, resolves dependencies once, and passes both objects in.
+`PromptBuilder.build_prompt(java_file_path, ...)` remains as the file-based
+adapter for scripts and the context experiment; it parses once and resolves
+dependencies only when they are not supplied.
+
 ## Context Assembly Process
 
-### 1. Parse File Under Test
+### 1. Parsed Class Under Test
 
 ```python
-parsed = self.retriever.parse_file(java_file_path)
-code_under_test = parsed.content  # FULL file content
+code_under_test = parsed_class.content  # FULL file content
 ```
 
 ### 2. Resolve Dependencies
@@ -48,8 +55,12 @@ Within each group, source order is kept.
 ### 3. Truncate
 
 ```python
-lines = [format_signatures(d) for d in dependencies[:max_dependencies]]
+lines = [format_declarations(d) for d in dependencies[:max_dependencies]]
 ```
+
+`PromptBuilder.build` renders through its injected resolver's `format_signatures`
+when one is given, so a custom resolver keeps control of the declaration text.
+The pipeline calls `build_prompt` directly with the default formatter.
 
 The last classes are dropped first, and a final comment says how many were left out.
 `GenerationResult.omitted_dependencies` has their names. If the
@@ -123,8 +134,19 @@ public class EmailService {
 
 ## Usage
 
+In the pipeline the class and its dependencies are already in memory:
+
 ```python
-from core import PromptBuilder, JavaFileRetriever, DependencyResolver
+from core.prompt_builder import build_prompt
+
+code, context = build_prompt(parsed_class, dependencies, max_dependencies=5)
+```
+
+File-based callers keep the adapter:
+
+```python
+from core.prompt_builder import PromptBuilder
+from rag.retriever import DependencyResolver, JavaFileRetriever
 
 retriever = JavaFileRetriever("/path/to/project")
 resolver = DependencyResolver(retriever)

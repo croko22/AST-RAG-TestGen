@@ -151,8 +151,6 @@ class BenchmarkConfig(BaseSettings):
 class FeatureFlagsConfig(BaseSettings):
     """Configuration for feature flags."""
 
-    enable_metainfo_db: bool = Field(default=False, alias="ENABLE_METAINFO_DB")
-    enable_reftest_parity: bool = Field(default=False, alias="ENABLE_REFTEST_PARITY")
     enable_rich_output: bool = Field(default=True, alias="ENABLE_RICH_OUTPUT")
     enable_typer_cli: bool = Field(default=True, alias="ENABLE_TYPER_CLI")
 

@@ -76,7 +76,7 @@ DependencyResolver.resolve_class_dependencies(parsed_class, max_depth=2)
     ↓
 List[ParsedJavaClass] (resolved dependencies)
     ↓
-PromptBuilder.build_prompt(java_file_path, max_dependencies=10)
+build_prompt(parsed_class, dependencies, max_dependencies=10)
     ↓
 (code_under_test, dependency_context) → method signatures (not full code)
     ↓

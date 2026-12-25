@@ -44,8 +44,6 @@ def legacy_main(args) -> int:
             max_dependencies=args.max_deps,
             llm_provider=args.provider,
             llm_model=args.model,
-            enable_metainfo_db=args.enable_metainfo_db,
-            enable_reftest_parity=args.enable_reftest_parity,
         )
 
         if args.print:

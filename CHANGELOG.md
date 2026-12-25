@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Generate through one pipeline with injected collaborators: each file is parsed once, the
+  prompt is assembled from the parsed class and its resolved dependencies, `RAGConfig` is the
+  only RAG setting (built from the app config), and the unused metainfo/reftest flags are gone
 - Write the full benchmark record from one module: `results.json` now includes `attempt_count`
   and `final_status`, and loading a saved run keeps `compile_errors`, `attempt_count` and
   `final_status` instead of resetting them
