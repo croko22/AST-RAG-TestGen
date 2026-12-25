@@ -41,14 +41,33 @@ def test_measure_project_separates_same_package_from_other_packages(tmp_path):
     write(tmp_path, "src/main/java/b/Port.java", "package b;\npublic interface Port { }")
     write(tmp_path, "src/test/java/a/ServiceTest.java", "package a;\nclass ServiceTest { }")
 
-    counts = module.measure_project(tmp_path, {"Service", "NotThere"})
+    counts, _ = module.measure_project(tmp_path, {"Service", "NotThere"}, 5)
 
     assert counts["classes"] == 1
     assert counts["classes_without_source"] == 1
     assert counts["classes_using_project_types"] == 1
     assert counts["classes_with_no_context"] == 0
-    assert (counts["same_package_types"], counts["same_package_in_prompt"]) == (1, 0)
+    assert (counts["same_package_types"], counts["same_package_in_prompt"]) == (1, 1)
     assert (counts["other_package_types"], counts["other_package_in_prompt"]) == (1, 1)
+
+
+def test_measure_project_tells_dropped_types_from_unresolved_ones(tmp_path):
+    write(
+        tmp_path,
+        "src/main/java/a/Service.java",
+        'package a;\nclass Service { First f; Second s; String t = "Third"; }',
+    )
+    for name in ("First", "Second", "Third"):
+        write(tmp_path, f"src/main/java/a/{name}.java", f"package a;\nclass {name} {{ }}")
+
+    counts, types = module.measure_project(tmp_path, {"Service"}, 1)
+
+    assert types == [
+        ("Service", "First", "in_prompt"),
+        ("Service", "Second", "over_limit"),
+        ("Service", "Third", "not_resolved"),
+    ]
+    assert (counts["over_limit"], counts["not_resolved"]) == (1, 1)
 
 
 def test_main_reads_the_given_test_list_and_reports_unmatched_classes(
@@ -74,3 +93,25 @@ def test_main_reads_the_given_test_list_and_reports_unmatched_classes(
         "1",
     )
     assert "3 saved tests" in capsys.readouterr().out
+
+
+def test_main_applies_the_limit_and_writes_the_type_list(monkeypatch, tmp_path):
+    source = "package a;\npublic class A { B b; C c; }"
+    write(tmp_path, "work/src/demo/src/main/java/a/A.java", source)
+    for name in "BC":
+        write(
+            tmp_path, f"work/src/demo/src/main/java/a/{name}.java", f"package a;\nclass {name} {{}}"
+        )
+    write(tmp_path, "tests.csv", "project,test\ndemo,run_1/ATest.java\n")
+    types = tmp_path / "types.csv"
+    argv = ["x", "--workdir", str(tmp_path / "work"), "--output", str(tmp_path / "summary.csv")]
+    argv += ["--tests", str(tmp_path / "tests.csv"), "--max-dependencies", "1"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--types-output", str(types)])
+
+    module.main()
+
+    assert types.read_text(encoding="utf-8").splitlines() == [
+        "project,class,type,status",
+        "demo,A,B,in_prompt",
+        "demo,A,C,over_limit",
+    ]

@@ -369,7 +369,7 @@ endpoint — no vendor-specific SDK is needed. Optional extras: `[rag]`
 ### Generated Tests
 
 - **Compile rate**: Most generated tests do not compile without changes. See [Status](#status).
-- **Same-package classes**: Types from the same package are rarely included in the prompt.
+- **Large classes**: With the default `--max-deps 10`, 76.5% of the project types a class uses reach the prompt. A limit of 30 sends 95.7%. See [context coverage](docs/benchmarks/context-coverage/README.md).
 
 ### Benchmark Mode
 

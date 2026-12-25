@@ -32,6 +32,7 @@ def mock_parsed():
     p.imports = []
     p.fields = []
     p.methods = []
+    p.package = None
     return p
 
 

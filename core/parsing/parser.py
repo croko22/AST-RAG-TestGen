@@ -23,6 +23,16 @@ from core.parsing.models import (
     ParsedJavaClass,
 )
 
+_TYPE_DECLARATIONS = (
+    "class_declaration",
+    "interface_declaration",
+    "enum_declaration",
+    "record_declaration",
+    "annotation_type_declaration",
+)
+_TYPE_BODIES = ("class_body", "interface_body", "enum_body_declarations")
+_CODE_BLOCKS = ("block", "constructor_body")
+
 
 class JavaParser:
     """Parser for Java files using Tree-sitter."""
@@ -47,6 +57,13 @@ class JavaParser:
             if c.type == child_type:
                 return JavaParser._node_text(c)
         return None
+
+    @staticmethod
+    def _qualified_name(node: Any) -> str | None:
+        """Get a dotted name; names with a single segment use another node type."""
+        return JavaParser._child_text(node, "scoped_identifier") or JavaParser._child_text(
+            node, "identifier"
+        )
 
     @staticmethod
     def _node_text(node: Any) -> str:
@@ -98,7 +115,7 @@ class JavaParser:
         # Extract package name
         for child in tree.root_node.children:
             if child.type == "package_declaration":
-                pkg_text = self._child_text(child, "scoped_identifier")
+                pkg_text = self._qualified_name(child)
                 if pkg_text:
                     package_name = pkg_text
                 break
@@ -106,7 +123,7 @@ class JavaParser:
         # Extract imports
         for child in tree.root_node.children:
             if child.type == "import_declaration":
-                imp_text = self._child_text(child, "scoped_identifier")
+                imp_text = self._qualified_name(child)
                 if imp_text:
                     imports.append(imp_text)
 
@@ -121,19 +138,19 @@ class JavaParser:
             ):
                 parts = imp.split(".")
                 if len(parts) > 1 and not imp.endswith("*") and not imp.endswith(".*"):
-                    class_name = parts[-1]
+                    imported_name = parts[-1]
                     package = ".".join(parts[:-1])
                     dependencies.append(
-                        JavaDependency(name=class_name, type="class", package=package)
+                        JavaDependency(name=imported_name, type="class", package=package)
                     )
-                    imported_names.add(class_name)
+                    imported_names.add(imported_name)
                 elif imp.endswith(".*"):
                     package = imp[:-2]
                     dependencies.append(JavaDependency(name=package, type="package"))
 
-        # Extract class/interface info
+        # Extract type info
         for child in tree.root_node.children:
-            if child.type in ("class_declaration", "interface_declaration"):
+            if child.type in _TYPE_DECLARATIONS:
                 class_node = child
                 is_interface = child.type == "interface_declaration"
 
@@ -151,9 +168,12 @@ class JavaParser:
                             if mod_text == "abstract":
                                 is_abstract = True
 
-                # Extract fields and methods from class/interface body
-                for grandchild in class_node.children:
-                    if grandchild.type in ("class_body", "interface_body"):
+                # Extract fields and methods from the type body
+                members = list(class_node.children)
+                for enum_body in self._children_by_type(class_node, "enum_body"):
+                    members.extend(enum_body.children)
+                for grandchild in members:
+                    if grandchild.type in _TYPE_BODIES:
                         for item in grandchild.children:
                             if item.type == "field_declaration":
                                 field = JavaParser._extract_field(item)
@@ -175,6 +195,8 @@ class JavaParser:
             if field.type and field.type not in imported_names:
                 dependencies.append(JavaDependency(name=field.type, type="class"))
 
+        declared_types, body_types = self._referenced_types(tree.root_node)
+
         return ParsedJavaClass(
             name=class_name or "Unknown",
             package=package_name,
@@ -186,7 +208,45 @@ class JavaParser:
             is_interface=is_interface,
             is_abstract=is_abstract,
             file_path=file_path,
+            declared_types=declared_types,
+            body_types=body_types,
         )
+
+    @staticmethod
+    def _referenced_types(root: Any) -> tuple[list[str], list[str]]:
+        """List the type names a file uses: outside method bodies, then only inside them."""
+        # Dictionaries keep source order and drop repeats.
+        declared: dict[str, None] = {}
+        in_bodies: dict[str, None] = {}
+        pending = [(child, declared) for child in root.children if child.type in _TYPE_DECLARATIONS]
+        pending.reverse()
+        while pending:
+            node, names = pending.pop()
+            if node.type == "type_identifier":
+                names[JavaParser._node_text(node)] = None
+                continue
+            qualifier = JavaParser._static_qualifier(node)
+            if qualifier:
+                names[qualifier] = None
+            if node.type in _CODE_BLOCKS:
+                names = in_bodies
+            pending.extend((child, names) for child in reversed(node.children))
+        return list(declared), [name for name in in_bodies if name not in declared]
+
+    @staticmethod
+    def _static_qualifier(node: Any) -> str | None:
+        """Return ``Name`` for ``Name.call()``, ``Name.FIELD`` and ``Name::method``."""
+        if node.type in ("method_invocation", "field_access"):
+            target = node.child_by_field_name("object")
+        elif node.type == "method_reference":
+            target = node.children[0]
+        else:
+            return None
+        if target is None or target.type != "identifier":
+            return None
+        name = JavaParser._node_text(target)
+        # By convention only type names start with a capital letter.
+        return name if name[:1].isupper() else None
 
     @staticmethod
     def _extract_class_body(

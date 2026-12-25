@@ -7,6 +7,8 @@ from typing import Any
 
 from core.parsing.models import MethodSignature, ParsedJavaClass
 
+DEFAULT_MAX_DEPTH = 2
+
 
 class PromptBuilder:
     """
@@ -36,6 +38,8 @@ class PromptBuilder:
         rag_context: str | None = None,
         max_context_tokens: int = 4000,
         feedback_context: str | None = None,
+        max_depth: int = DEFAULT_MAX_DEPTH,
+        dependencies: list[ParsedJavaClass] | None = None,
     ) -> tuple[str, str]:
         """
         Build the complete prompt with code and context.
@@ -46,6 +50,9 @@ class PromptBuilder:
             rag_context: Optional RAG-retrieved context to include
             max_context_tokens: Maximum token budget for combined context
             feedback_context: Optional feedback from a previous attempt to include
+            max_depth: How many hops to follow from the class under test
+            dependencies: Already resolved dependencies, nearest first. Resolved
+                here with max_depth when omitted.
 
         Returns:
             Tuple of (code_under_test, dependency_context)
@@ -56,7 +63,9 @@ class PromptBuilder:
 
         code_under_test = parsed.content
 
-        dependency_context = self._build_dependency_context(parsed, max_dependencies)
+        dependency_context = self._build_dependency_context(
+            parsed, max_dependencies, max_depth, dependencies
+        )
 
         public_methods_context = self._build_public_methods_context(parsed)
         dependency_context = public_methods_context + "\n" + dependency_context
@@ -91,58 +100,36 @@ class PromptBuilder:
         self,
         parsed_class: ParsedJavaClass,
         max_dependencies: int,
+        max_depth: int = DEFAULT_MAX_DEPTH,
+        dependencies: list[ParsedJavaClass] | None = None,
     ) -> str:
         """
         Build the dependency context string with method signatures.
 
+        The nearest classes come first, so truncation drops the farthest ones.
+
         Args:
             parsed_class: Parsed Java class
             max_dependencies: Maximum dependencies to include
+            max_depth: How many hops to follow when dependencies is omitted
+            dependencies: Already resolved dependencies, nearest first
 
         Returns:
             Formatted dependency context string
         """
-        lines = []
+        if dependencies is None:
+            dependencies = self.dependency_resolver.resolve_class_dependencies(
+                parsed_class, max_depth=max_depth
+            )
+        dependencies = list(dependencies)
 
-        # Get unique dependency names
-        dependency_names = set()
-        for dep in parsed_class.dependencies:
-            if dep.type in ("class", "interface", "import", "field"):
-                dependency_names.add(dep.name)
-
-        # Also add dependencies from import statements
-        for imp in parsed_class.imports:
-            if (
-                not imp.startswith("java.")
-                and not imp.startswith("javax.")
-                and not imp.startswith("org.")
-            ):
-                parts = imp.split(".")
-                if len(parts) > 1:
-                    dep_name = parts[-1]
-                    if not dep_name.endswith("*"):
-                        dependency_names.add(dep_name)
-
-        # Resolve and format each dependency
-        count = 0
-        for dep_name in dependency_names:
-            if count >= max_dependencies:
-                lines.append(
-                    f"\n// ... and {len(dependency_names) - max_dependencies} more dependencies (truncated)"
-                )
-                break
-
-            # Try to find and format the dependency
-            signature = self.dependency_resolver.get_method_signatures(dep_name)
-            lines.append(signature)
-            count += 1
-
-        # Also add field type dependencies
-        for field in parsed_class.fields:
-            if field.type and field.type not in dependency_names:
-                signature = self.dependency_resolver.get_method_signatures(field.type)
-                if not signature.startswith(f"// Class {field.type} not found"):
-                    lines.append(signature)
+        lines = [
+            self.dependency_resolver.format_signatures(dependency)
+            for dependency in dependencies[:max_dependencies]
+        ]
+        omitted = len(dependencies) - max_dependencies
+        if omitted > 0:
+            lines.append(f"\n// ... and {omitted} more dependencies (truncated)")
 
         return "\n".join(lines)
 

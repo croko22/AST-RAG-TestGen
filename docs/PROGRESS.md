@@ -5,7 +5,7 @@ Last update: 25 December 2026. The plan is in [research/plan-2027.md](research/p
 | Phase | Status |
 | --- | --- |
 | 1. Thesis | In progress. The success claim and literature figures are corrected; the statistics audit ([#27](https://github.com/croko22/AST-RAG-TestGen/issues/27)) is pending |
-| 2. Generator | Not started. Begin with project context ([#26](https://github.com/croko22/AST-RAG-TestGen/issues/26)) |
+| 2. Generator | In progress. Project context ([#26](https://github.com/croko22/AST-RAG-TestGen/issues/26)) is ready for review; constructors and enum constants ([#12](https://github.com/croko22/AST-RAG-TestGen/issues/12)) are next |
 | 3. Setup | Not started |
 | 4. Pilot | Not started |
 | 5. Main run | Not started |
@@ -15,4 +15,4 @@ Last update: 25 December 2026. The plan is in [research/plan-2027.md](research/p
 
 - June 2026 benchmark: 1,030 runs over 10 projects ([report](../results/nvidia/consolidated_report.md))
 - Compile rate of the saved tests: 196 of 829 ([details](benchmarks/compile-rate/README.md))
-- Context that reaches the prompt ([details](benchmarks/context-coverage/README.md))
+- Context that reaches the prompt, before and after the fix ([details](benchmarks/context-coverage/README.md))

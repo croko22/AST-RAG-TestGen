@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from core.java_output import ensure_package, extract_java_code
+from core.prompt_builder import DEFAULT_MAX_DEPTH
 from output import get_output
 
 
@@ -25,6 +27,8 @@ class GenerationResult:
     attempt_count: int = 0
     compile_errors: list[str] = field(default_factory=list)
     final_status: str = "unknown"
+    output_fixes: list[str] = field(default_factory=list)
+    omitted_dependencies: list[str] = field(default_factory=list)
 
 
 def generate_test_for_file(
@@ -41,6 +45,8 @@ def generate_test_for_file(
     retrieval_strategy: Literal["ast", "rag", "hybrid"] = "ast",
     feedback_config: Any = None,
     feedback_context: str | None = None,
+    max_depth: int = DEFAULT_MAX_DEPTH,
+    add_missing_package: bool = True,
     # Injectable seams (for testing / DI)
     parser: Any = None,
     retriever: Any = None,
@@ -60,7 +66,7 @@ def generate_test_for_file(
     dependency_context = _resolve_dependencies(
         parsed_class=parsed_class,
         project_path=Path(java_project_path),
-        max_depth=max_dependencies,
+        max_depth=max_depth,
         retriever=retriever,
         resolver=resolver,
     )
@@ -120,17 +126,13 @@ def generate_test_for_file(
     timings["llm_ms"] = int((time.perf_counter() - t0) * 1000)
     timings["llm_attempt_1_ms"] = timings["llm_ms"]
 
-    if test_code is None:
-        test_code = ""
-        output.print_warning("LLM returned None, using empty string")
-    cleaned_code = test_code.strip()
-    if cleaned_code.startswith("```java"):
-        cleaned_code = cleaned_code[7:]
-    if cleaned_code.startswith("```"):
-        cleaned_code = cleaned_code[3:]
-    if cleaned_code.endswith("```"):
-        cleaned_code = cleaned_code[:-3]
-    cleaned_code = cleaned_code.strip()
+    cleaned_code = extract_java_code(test_code)
+    output_fixes: list[str] = []
+    if add_missing_package:
+        packaged_code = ensure_package(cleaned_code, parsed_class.package)
+        if packaged_code != cleaned_code:
+            output_fixes.append("package")
+            cleaned_code = packaged_code
 
     # Retries are owned by the benchmark runner (compile feedback loop), not here.
     attempt = 1
@@ -155,6 +157,8 @@ def generate_test_for_file(
         attempt_count=attempt,
         compile_errors=compile_errors,
         final_status=final_status,
+        output_fixes=output_fixes,
+        omitted_dependencies=[dep.name for dep in dependency_context[max_dependencies:]],
     )
 
 
@@ -188,25 +192,14 @@ def _resolve_dependencies(
         resolver: Optional pre-configured resolver.
 
     Returns:
-        List of resolved dependencies.
+        Resolved dependencies, nearest first.
     """
-    if resolver is not None:
-        deps = []
-        for dep in parsed_class.imports:
-            deps.extend(resolver.resolve_dependencies(dep, max_depth=max_depth))
-        return deps
+    if resolver is None:
+        from rag.retriever import DependencyResolver, JavaFileRetriever
 
-    from rag.retriever import DependencyResolver, JavaFileRetriever
+        resolver = DependencyResolver(retriever or JavaFileRetriever(project_path))
 
-    r = JavaFileRetriever(project_path) if retriever is None else retriever
-    s = DependencyResolver(r) if resolver is None else resolver
-
-    dependencies = []
-    for dep in parsed_class.imports:
-        resolved = s.resolve_dependencies(dep, max_depth=max_depth)
-        dependencies.extend(resolved)
-
-    return dependencies
+    return resolver.resolve_class_dependencies(parsed_class, max_depth=max_depth)
 
 
 def _build_prompt(
@@ -232,6 +225,7 @@ def _build_prompt(
         rag_context=rag_context,
         max_context_tokens=max_context_tokens,
         feedback_context=feedback_context,
+        dependencies=dependency_context,
     )
 
 

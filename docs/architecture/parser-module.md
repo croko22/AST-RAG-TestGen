@@ -20,6 +20,8 @@ class ParsedJavaClass:
     methods: List[MethodSignature]
     fields: List[Dict]
     file_path: str
+    declared_types: List[str]  # Types in the header, fields and signatures
+    body_types: List[str]      # Types used only inside method bodies
     content: str           # Full file content
 ```
 
@@ -27,10 +29,11 @@ class ParsedJavaClass:
 
 1. **Package**: Extract from `package_declaration` node
 2. **Imports**: Extract from `import_declaration` nodes (handles `.*` wildcards)
-3. **Class Name**: Extract from first `class_declaration` or `interface_declaration`
+3. **Class Name**: Extract from the class, interface, enum, record or annotation declaration
 4. **Methods**: Extract from `method_declaration` nodes with visibility, return type, parameters, static flag
 5. **Fields**: Extract from `field_declaration` nodes with type and name
 6. **Dependencies**: Build from imports + field types, excluding `java.*`, `javax.*`, `org.springframework`
+7. **Used types**: Collect type names in source order. In `Name.call()` and `Name.FIELD`, `Name` counts as a type when it starts with a capital letter
 
 ### Method Signature Format
 

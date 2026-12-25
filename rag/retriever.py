@@ -168,7 +168,8 @@ class JavaFileRetriever:
         if self._class_index is None:
             self._class_index = {}
             self._parse_errors = 0
-            for java_file in self._scan_java_files():
+            # Sorted, so equal class names always resolve to the same file.
+            for java_file in sorted(self._scan_java_files(), key=lambda path: path.as_posix()):
                 try:
                     parsed = self._get_parser().parse_file(str(java_file))
                     if parsed and parsed.name and parsed.name != "Unknown":
@@ -240,6 +241,74 @@ class DependencyResolver:
         _resolve(class_name, 0)
         return result
 
+    def resolve_class_dependencies(
+        self, parsed_class: ParsedJavaClass, max_depth: int = 2
+    ) -> list[ParsedJavaClass]:
+        """Return the project classes a class refers to, nearest first.
+
+        Depth 1 starts with the classes in its header, fields and signatures, then
+        those used only in method bodies, then imports that are not used in code.
+        Depth 2 holds the classes named in the declarations of depth 1, and so on:
+        the prompt shows no bodies of dependencies, so their types are not followed.
+        Source order is kept, so the result does not change between processes.
+        Types from outside the project are skipped.
+        """
+        seen = {Path(parsed_class.file_path).resolve()}
+        result: list[ParsedJavaClass] = []
+        level = [parsed_class]
+
+        for _ in range(max_depth):
+            next_level: list[ParsedJavaClass] = []
+            for owner in level:
+                names = list(owner.declared_types)
+                if owner is parsed_class:
+                    names += [*owner.body_types, *owner.imports]
+                for file_path in self._project_files(names, owner):
+                    key = Path(file_path).resolve()
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    dependency = self.retriever.parse_file(file_path)
+                    if dependency:
+                        next_level.append(dependency)
+            result.extend(next_level)
+            level = next_level
+
+        return result
+
+    def _project_files(self, names: list[str], owner: ParsedJavaClass) -> list[str]:
+        """Project files for the given names, as ``owner`` would resolve them."""
+        qualified = (name if "." in name else self._qualify(name, owner) for name in names)
+        files = (self._file_declaring(name) for name in qualified if name)
+        return [file_path for file_path in files if file_path]
+
+    def _file_declaring(self, qualified_name: str) -> str | None:
+        """Find the file of ``a.Outer`` for ``a.Outer``, ``a.Outer.Inner`` or ``a.Outer.method``."""
+        while "." in qualified_name:
+            file_path = self.retriever.find_file_by_class_name(qualified_name)
+            if file_path:
+                return file_path
+            qualified_name = qualified_name.rpartition(".")[0]
+        # Only reached for classes in the default package.
+        return self.retriever.find_file_by_class_name(qualified_name)
+
+    def _qualify(self, type_name: str, parsed: ParsedJavaClass) -> str | None:
+        """Resolve a simple type name the way Java does.
+
+        An explicit import wins, then the class's own package, then wildcard
+        imports, which the parser stores as the bare package name.
+        """
+        for imported in parsed.imports:
+            if imported.rpartition(".")[2] == type_name:
+                return imported
+
+        packages = [parsed.package or "", *parsed.imports]
+        for package in packages:
+            qualified = f"{package}.{type_name}" if package else type_name
+            if self.retriever.find_file_by_class_name(qualified):
+                return qualified
+        return None
+
     def _detect_is_interface(self, parsed: ParsedJavaClass) -> bool:
         if parsed.name.startswith("I") and any(c.isupper() for c in parsed.name[1:]):
             return True
@@ -258,7 +327,11 @@ class DependencyResolver:
         if not parsed:
             return f"// Could not parse {class_name}"
 
-        lines = [f"// {class_name}"]
+        return self.format_signatures(parsed, title=class_name)
+
+    def format_signatures(self, parsed: ParsedJavaClass, title: str | None = None) -> str:
+        """Render a class as its method signatures, without bodies."""
+        lines = [f"// {title or parsed.name}"]
         if parsed.package:
             lines.append(f"package {parsed.package};")
             lines.append("")

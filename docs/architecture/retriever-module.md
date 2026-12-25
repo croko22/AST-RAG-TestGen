@@ -35,6 +35,7 @@ Recursively resolves dependencies with depth limit.
 class DependencyResolver:
     def __init__(self, retriever: JavaFileRetriever)
     def resolve_dependencies(self, class_name: str, max_depth: int = 2) -> List[ParsedJavaClass]
+    def resolve_class_dependencies(self, parsed_class, max_depth: int = 2) -> List[ParsedJavaClass]
     def get_method_signatures(self, class_name: str) -> str
 ```
 
@@ -42,12 +43,14 @@ class DependencyResolver:
 
 **Cycle Detection**: Uses `visited` set to prevent infinite recursion.
 
-**Resolution Logic**:
+**For prompts**, use `resolve_class_dependencies()`. It starts from the class under test, leaves
+that class out, and returns the nearest classes first:
 ```
-Depth 0: Direct dependencies (imports, fields)
-Depth 1: Dependencies of dependencies
-Depth 2: Dependencies of dependencies of dependencies
+Depth 1: Every project type the class uses, in its declarations first and then in method bodies
+Depth 2: Types in the declarations of those classes (their bodies are not in the prompt)
 ```
+
+`resolve_dependencies()` starts from a class name and counts that class as depth 0.
 
 **Method Signatures**: `get_method_signatures()` returns formatted string (not full code):
 ```java
@@ -83,4 +86,5 @@ print(signatures)
 - Files that cannot be parsed are silently skipped
 - Class name lookup is case-sensitive
 - Unresolvable dependencies don't block the process (return None)
-- Wildcard imports cannot be resolved to specific files
+- Wildcard imports are resolved by looking for the type in the imported package
+- Classes written with their full package name inside the code are not resolved
