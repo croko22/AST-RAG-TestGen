@@ -19,6 +19,7 @@ from benchmark.runner import (
 )
 from benchmark.schemas import BenchmarkManifest, EvaluationConfig
 from benchmark.types import EvalMetrics, RunPlan, RunResult
+from core.java_output import GenerationError
 from orchestration.generator import GenerationResult
 
 
@@ -352,6 +353,49 @@ def test_execute_with_repair_without_eval_config_is_single_success(tmp_path, mon
 
     assert metrics.compile_pass is True
     assert calls["generation"] == 1
+
+
+@pytest.mark.parametrize("bad_attempt", [1, 2])
+def test_reply_without_java_uses_up_one_attempt(tmp_path, monkeypatch, bad_attempt):
+    calls = {"generation": 0}
+
+    def fake_generation(plan, output_dir, feedback_context=None):
+        calls["generation"] += 1
+        if calls["generation"] == bad_attempt:
+            raise GenerationError("The model reply contains no Java class")
+        return str(output_dir), 5, _write_fake_generation(output_dir)
+
+    def fake_eval(run_dir, eval_config, project_root, generation_result=None, java_file=None):
+        compiled = calls["generation"] == 3
+        return EvalMetrics(
+            compile_pass=compiled,
+            test_pass=False,
+            compile_errors=[] if compiled else [f"error {calls['generation']}"],
+        )
+
+    monkeypatch.setattr(runner, "_execute_generation", fake_generation)
+    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
+    monkeypatch.setattr("benchmark.evaluator.evaluate_run", fake_eval)
+
+    metrics, _, _ = runner._execute_with_repair(
+        _repair_plan(tmp_path), tmp_path, _eval_config(), max_attempts=3
+    )
+
+    assert metrics.compile_pass is True
+    assert metrics.attempt_count == 3
+
+
+def test_run_is_an_error_when_no_reply_has_java(tmp_path, monkeypatch):
+    def fake_generation(plan, output_dir, feedback_context=None):
+        raise GenerationError("The model reply contains no Java class")
+
+    monkeypatch.setattr(runner, "_execute_generation", fake_generation)
+    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
+
+    result = runner.execute_run(_repair_plan(tmp_path), tmp_path, eval_config=_eval_config())
+
+    assert result.status == "error"
+    assert "no Java class" in result.metrics.failure_message
 
 
 # --- Baseline check ---------------------------------------------------------

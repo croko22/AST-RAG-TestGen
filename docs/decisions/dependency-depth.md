@@ -87,7 +87,9 @@ CLI option allows adjustment:
 python main.py service.java project/ --max-deps 5  # Default: 10
 ```
 
-Note: `max_dependencies` in PromptBuilder controls how many resolved deps to include, while `max_depth` controls how deep to resolve.
+Note: `max_dependencies` in PromptBuilder controls how many resolved deps to include, while `max_depth` controls how deep to resolve. Until December 2026 the generator passed
+`max_dependencies` as the depth and then ignored the resolved classes, so results saved before that
+used direct dependencies only.
 
 ## Trade-offs
 

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before is the share of runs where the model returned a file
 - Add `scripts/measure_context_coverage.py`, which shows how much project context reaches the prompt
 - Add the 2027 research plan
+- Send recursively resolved dependencies to the model. They were computed and then ignored, so
+  prompts only had direct dependencies. `max_depth` (default 2) is now separate from `max_dependencies`
+- Build the same prompt in every process: dependencies are ordered nearest first, then by source order
+- Extract the Java code from replies with text around it, and report replies without Java as errors
+- Declare the package of the class under test when the model leaves it out (`output_fixes` records it)
 - Evaluate each generated test without the project's human tests, in the correct Maven module
 - Fix JaCoCo parsing, which reported the first method's coverage instead of the total; coverage and
   mutation are now limited to the class under test

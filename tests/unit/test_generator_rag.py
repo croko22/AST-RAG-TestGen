@@ -8,6 +8,8 @@ import pytest
 
 from orchestration.generator import GenerationResult, generate_test_for_file
 
+JAVA_REPLY = "public class ServiceTest {}"
+
 
 @pytest.fixture
 def mock_output():
@@ -27,6 +29,7 @@ def mock_parsed():
     p.imports = []
     p.fields = []
     p.methods = []
+    p.package = None
     return p
 
 
@@ -67,7 +70,7 @@ class TestGenerateTestForFileAstOnly:
             patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
             patch("orchestration.generator._resolve_dependencies", return_value=[]),
             patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value="test code"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             result = generate_test_for_file(
                 java_file_path="/mock/Service.java",
@@ -84,7 +87,7 @@ class TestGenerateTestForFileAstOnly:
             patch("orchestration.generator._parse_java_file", return_value=mock_parsed),
             patch("orchestration.generator._resolve_dependencies", return_value=[]),
             patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value="test"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             result = generate_test_for_file(
                 java_file_path="/mock/Service.java",
@@ -106,7 +109,7 @@ class TestGenerateTestForFileWithRag:
             patch("orchestration.generator._resolve_dependencies", return_value=[]),
             patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result),
             patch("orchestration.generator._build_prompt", return_value=("code", "full ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value="test"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             result = generate_test_for_file(
                 java_file_path="/mock/Service.java",
@@ -129,7 +132,7 @@ class TestGenerateTestForFileWithRag:
             patch(
                 "orchestration.generator._build_prompt", return_value=("code", "ctx")
             ) as mock_build,
-            patch("orchestration.generator._generate_test_with_llm", return_value="test"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             generate_test_for_file(
                 java_file_path="/mock/Service.java",
@@ -151,7 +154,7 @@ class TestGenerateTestForFileWithRag:
             patch("orchestration.generator._resolve_dependencies", return_value=[]),
             patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result) as mock_rag,
             patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value="test"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             generate_test_for_file(
                 java_file_path="/mock/Service.java",
@@ -174,7 +177,7 @@ class TestGenerateTestForFileWithRag:
             patch("orchestration.generator._resolve_dependencies", return_value=[]),
             patch("rag.pipeline.RAGPipeline.retrieve", return_value=rag_result) as mock_rag,
             patch("orchestration.generator._build_prompt", return_value=("code", "ctx")),
-            patch("orchestration.generator._generate_test_with_llm", return_value="test"),
+            patch("orchestration.generator._generate_test_with_llm", return_value=JAVA_REPLY),
         ):
             generate_test_for_file(
                 java_file_path="/mock/Service.java",

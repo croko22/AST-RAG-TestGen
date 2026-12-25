@@ -49,6 +49,13 @@ class JavaParser:
         return None
 
     @staticmethod
+    def _qualified_name(node: Any) -> str | None:
+        """Get a dotted name; names with a single segment use another node type."""
+        return JavaParser._child_text(node, "scoped_identifier") or JavaParser._child_text(
+            node, "identifier"
+        )
+
+    @staticmethod
     def _node_text(node: Any) -> str:
         """Get text from a tree-sitter node."""
         raw = node.text if hasattr(node, "text") else b""
@@ -98,7 +105,7 @@ class JavaParser:
         # Extract package name
         for child in tree.root_node.children:
             if child.type == "package_declaration":
-                pkg_text = self._child_text(child, "scoped_identifier")
+                pkg_text = self._qualified_name(child)
                 if pkg_text:
                     package_name = pkg_text
                 break
@@ -106,7 +113,7 @@ class JavaParser:
         # Extract imports
         for child in tree.root_node.children:
             if child.type == "import_declaration":
-                imp_text = self._child_text(child, "scoped_identifier")
+                imp_text = self._qualified_name(child)
                 if imp_text:
                     imports.append(imp_text)
 

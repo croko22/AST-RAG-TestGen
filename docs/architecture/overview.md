@@ -72,7 +72,7 @@ JavaParser.parse_file()
     ↓
 ParsedJavaClass {name, package, imports, dependencies, methods, fields, content}
     ↓
-DependencyResolver.resolve_dependencies(class_name, max_depth=2)
+DependencyResolver.resolve_class_dependencies(parsed_class, max_depth=2)
     ↓
 List[ParsedJavaClass] (resolved dependencies)
     ↓

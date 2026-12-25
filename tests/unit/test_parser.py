@@ -172,3 +172,14 @@ public class Test {}
         result = JavaParser().parse_file(str(file))
         dep_names = [d.name for d in result.dependencies]
         assert "MyClass" in dep_names
+
+
+def test_single_segment_package_and_wildcard_import_are_parsed():
+    from core.parsing.parser import JavaParser
+
+    parsed = JavaParser().parse_content(
+        "package app;\nimport dep.*;\nimport java.util.List;\nclass A {}"
+    )
+
+    assert parsed.package == "app"
+    assert parsed.imports == ["dep", "java.util.List"]

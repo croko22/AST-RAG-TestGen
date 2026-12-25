@@ -201,6 +201,7 @@ def _execute_with_repair(
         Tuple of (best metrics, best output path, total latency across attempts).
     """
     from benchmark.evaluator import evaluate_run
+    from core.java_output import GenerationError
 
     attempts: list[tuple[int, int, Any, EvalMetrics]] = []
     feedback_context: str | None = None
@@ -218,6 +219,11 @@ def _execute_with_repair(
         except TimeoutError:
             if attempts:
                 break
+            raise
+        except GenerationError:
+            # A reply without Java uses up this attempt, not the whole run.
+            if attempts or attempt < max_attempts:
+                continue
             raise
 
         if eval_config is None:
