@@ -1,5 +1,10 @@
 # Plan de Cierre — Tesis AST-RAG TestGen
 
+> **Documento histórico.** Lo reemplaza el [plan de investigación 2027](../research/plan-2027.md). Dos partes son incorrectas y no deben reutilizarse:
+>
+> - La «tasa de compilación» de la sección 2.1 es en realidad la tasa de generación. La tasa de compilación medida es [23,6 %](../benchmarks/compile-rate/README.md).
+> - Los valores de la tabla 3.2 no corresponden a los artículos citados. Los valores verificados son: Yuan et al., 42,1 % de compilación; Yin et al., 61,8 % en Go; Schäfer et al. y Pan et al. no reportan tasa de compilación.
+
 > **Versión**: 2.0 — Detallada  
 > **Objetivo**: Entregar tesis defendible con resultados experimentales replicables + comparación contra literatura  
 > **Estrategia**: 1 proveedor (NVIDIA Llama 3.3 70B) sobre 12 proyectos RefTest-12, batch secuencial  

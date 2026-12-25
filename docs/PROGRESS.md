@@ -1,35 +1,18 @@
-# Progress Tracker — Ralph Loop
+# Progress
 
-**Sesión**: 6 hours (subscription reset)
-**API**: NVIDIA Llama 3.3 70B
-**Goal**: Run benchmark on RefTest-12 projects + consolidate results
+Last update: 25 December 2026. The plan is in [research/plan-2027.md](research/plan-2027.md) and the work items are GitHub issues, starting from the roadmap in [#20](https://github.com/croko22/AST-RAG-TestGen/issues/20).
 
-## Status
+| Phase | Status |
+| --- | --- |
+| 1. Thesis | In progress. The success claim and literature figures are corrected; the statistics audit ([#27](https://github.com/croko22/AST-RAG-TestGen/issues/27)) is pending |
+| 2. Generator | Not started. Begin with project context ([#26](https://github.com/croko22/AST-RAG-TestGen/issues/26)) |
+| 3. Setup | Not started |
+| 4. Pilot | Not started |
+| 5. Main run | Not started |
+| 6. Paper | Not started |
 
-| # | Project | Files | Status | Time | Success | Avg Latency |
-|---|---------|-------|--------|------|---------|-------------|
-| 1 | commons-cli | 14 | 🔄 Running | — | — | — |
-| 2 | cucumber-expressions | 23 | ⏳ | — | — | — |
-| 3 | commons-dbutils | 19 | ⏳ | — | — | — |
-| 4 | commons-validator | 61 | ⏳ | — | — | — |
-| 5 | datafaker | 63 | ⏳ | — | — | — |
-| 6 | ice4j | 124 | ⏳ | — | — | — |
-| 7 | jsoup | 66 | ⏳ | — | — | — |
-| 8 | openapi-diff | 104 | ⏳ | — | — | — |
-| 9 | rtree | 49 | ⏳ | — | — | — |
-| 10 | morel | 101 | ⏳ | — | — | — |
-| 11 | commons-collections4 | 225 | ⏳ | — | — | — |
+## Finished
 
-## Commits
-
-| Time | Commit |
-|------|--------|
-| T+0 | Archived old data |
-| T+5min | commons-cli benchmark started |
-| ... | |
-
-## Notes
-
-- Each project: generate → compile → evaluate
-- LLM gen: ~52s per file
-- Maven compile: varies (20-120s per file)
+- June 2026 benchmark: 1,030 runs over 10 projects ([report](../results/nvidia/consolidated_report.md))
+- Compile rate of the saved tests: 196 of 829 ([details](benchmarks/compile-rate/README.md))
+- Context that reaches the prompt ([details](benchmarks/context-coverage/README.md))
