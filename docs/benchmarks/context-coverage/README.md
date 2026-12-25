@@ -24,6 +24,7 @@ PYTHONHASHSEED=0 python scripts/measure_context_coverage.py --workdir /tmp/compi
 
 ## Limits
 
+- The 829 saved tests cover 817 distinct classes. Six have no source file with the same name and were skipped, which leaves 811.
 - The script uses the current code. The code used for the June 2026 runs gives nearly the same totals.
 - Type use is matched by name in the source, so the counts are approximate.
 - Without `PYTHONHASHSEED`, results change slightly, because the prompt builder cuts an unordered set.

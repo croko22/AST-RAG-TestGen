@@ -1,8 +1,8 @@
-project,attempts,saved,syntax_valid,compiled,compiled_pct_of_attempts
-commons-cli,14,14,14,0,0.0
-commons-collections4,339,337,319,121,35.7
-ice4j,174,170,162,13,7.5
-jsoup,85,82,71,15,17.6
-morel,150,140,115,24,16.0
-rtree,88,86,85,23,26.1
-TOTAL,850,829,766,196,23.1
+project,attempts,saved,syntax_valid,compiled,not_measured,compiled_pct_of_attempts,compiled_pct_of_saved
+commons-cli,14,14,14,0,0,0.0,0.0
+commons-collections4,339,337,319,121,0,35.7,35.9
+ice4j,174,170,162,13,0,7.5,7.6
+jsoup,85,82,71,15,0,17.6,18.3
+morel,150,140,115,24,0,16.0,17.1
+rtree,88,86,85,23,0,26.1,26.7
+TOTAL,850,829,766,196,0,23.1,23.6

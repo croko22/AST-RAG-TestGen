@@ -11,16 +11,22 @@ affect another.
 Usage:
     python scripts/measure_compile_rate.py --workdir /tmp/compile-rate
 
+If a project fails or a test cannot be measured, the rest still runs. The results
+then stay in ``<workdir>/partial``, the published files are not changed, and the
+exit code is 1.
+
 Requires git, Maven and a JDK (17 was used for the published numbers).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -49,6 +55,10 @@ TEST_LIBRARIES = [
     "org.junit.jupiter:junit-jupiter:5.10.2",
     "org.mockito:mockito-junit-jupiter:5.11.0",
 ]
+# Limits in seconds, so a stalled download or compiler cannot block the run.
+BUILD_TIMEOUT = 900
+JAVAC_TIMEOUT = 120
+NOT_MEASURED = "not_measured"
 # A second copy of the commons-cli Util test, left by a manual re-run.
 IGNORED_RUNS = {"run_missing_util"}
 
@@ -71,16 +81,24 @@ def classify(raw_diagnostics: str) -> str:
 
 
 def compile_test(test_file: Path, classpath: str) -> dict:
-    """Compile one test alone and describe the outcome."""
+    """Compile one test alone and describe the outcome.
+
+    A timeout or a compiler crash says nothing about the test, so it is reported
+    as ``not_measured`` instead of as a compile failure.
+    """
     with tempfile.TemporaryDirectory(prefix="compile_rate_") as out:
         command = ["javac", "-J-XX:TieredStopAtLevel=1", "-XDrawDiagnostics", "-proc:none"]
         command += ["-nowarn", "-encoding", "UTF-8", "-Xmaxerrs", "1000", "-d", out]
         command += ["-cp", classpath or out, str(test_file)]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=JAVAC_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return {"status": NOT_MEASURED, "errors": 0, "first_error": "timeout"}
     diagnostics = result.stderr + result.stdout
     status = classify(diagnostics)
     if (result.returncode == 0) != (status == "ok"):
-        raise RuntimeError(f"Unexpected javac outcome for {test_file}:\n{diagnostics[:2000]}")
+        reason = f"javac exit code {result.returncode}"
+        return {"status": NOT_MEASURED, "errors": 0, "first_error": reason}
     keys = [key.rstrip(".") for key in ERROR_KEY.findall(diagnostics)]
     return {"status": status, "errors": len(keys), "first_error": keys[0] if keys else ""}
 
@@ -96,6 +114,10 @@ def summarize(rows: list[dict], attempts: dict[str, int]) -> list[dict]:
     return summary
 
 
+def _percent(part: int, whole: int) -> float:
+    return round(100 * part / whole, 1) if whole else 0.0
+
+
 def _summary_row(project: str, attempts: int, counts: Counter) -> dict:
     return {
         "project": project,
@@ -103,15 +125,43 @@ def _summary_row(project: str, attempts: int, counts: Counter) -> dict:
         "saved": counts.total(),
         "syntax_valid": counts["ok"] + counts["semantic"],
         "compiled": counts["ok"],
-        "compiled_pct_of_attempts": round(100 * counts["ok"] / attempts, 1) if attempts else 0.0,
+        "not_measured": counts[NOT_MEASURED],
+        "compiled_pct_of_attempts": _percent(counts["ok"], attempts),
+        "compiled_pct_of_saved": _percent(counts["ok"], counts.total()),
     }
 
 
-def _run(command: list[str], cwd: Path) -> None:
-    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
-    if result.returncode != 0:
-        output = (result.stdout + result.stderr)[-2000:]
-        raise RuntimeError(f"{' '.join(command)} failed in {cwd}:\n{output}")
+def _run(command: list[str], cwd: Path, timeout: int = BUILD_TIMEOUT) -> None:
+    """Run a command and stop it, with its child processes, after ``timeout`` seconds."""
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    problem = "failed"
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_group(process)
+        output, _ = process.communicate()
+        problem = f"timed out after {timeout} seconds"
+    except BaseException:
+        _kill_group(process)
+        raise
+    if process.returncode != 0:
+        raise RuntimeError(f"{' '.join(command)} {problem} in {cwd}:\n{output[-2000:]}")
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """Kill the command and its children, which could otherwise keep the pipe open."""
+    if hasattr(os, "killpg"):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+    else:
+        process.kill()
 
 
 def _maven(workdir: Path) -> list[str]:
@@ -162,8 +212,12 @@ def prepare_project(project: str, workdir: Path) -> str:
     if not (source / ".git").exists():
         source.mkdir(parents=True, exist_ok=True)
         _run(["git", "init", "-q"], source)
-    url = f"https://github.com/{repository}.git"
-    _run(["git", "fetch", "-q", "--depth", "1", url, commit], source)
+    present = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=source, capture_output=True
+    )
+    if present.returncode != 0:
+        url = f"https://github.com/{repository}.git"
+        _run(["git", "fetch", "-q", "--depth", "1", url, commit], source)
     _run(["git", "checkout", "-q", "--force", commit], source)
     dependencies = _build_classpath(source, workdir, "compile")
     return os.pathsep.join(filter(None, [str(source / "target" / "classes"), dependencies]))
@@ -192,30 +246,56 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def main() -> int:
+def measure_project(project: str, workdir: Path, libraries: str, jobs: int) -> list[dict]:
+    """Build one project and compile each of its saved tests."""
+    classpath = os.pathsep.join([prepare_project(project, workdir), libraries])
+    tests = saved_tests(project)
+    with ThreadPoolExecutor(jobs) as pool:
+        outcomes = pool.map(compile_test, tests, [classpath] * len(tests))
+        return [
+            {"project": project, "test": test.relative_to(REPO_ROOT).as_posix(), **outcome}
+            for test, outcome in zip(tests, outcomes, strict=True)
+        ]
+
+
+def write_results(folder: Path, rows: list[dict], projects: list[str]) -> dict:
+    """Write both CSV files and return the total row."""
+    summary = summarize(rows, {project: attempts_for(project) for project in projects})
+    write_csv(folder / "per-test.csv", rows)
+    write_csv(folder / "summary.csv", summary)
+    return summary[-1]
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workdir", type=Path, required=True, help="Folder for clones and builds.")
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR, help="Folder for the CSV files.")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     workdir = args.workdir.resolve()
+    partial = workdir / "partial"
     libraries = test_libraries_classpath(workdir)
     rows: list[dict] = []
+    done: list[str] = []
     for project in PROJECTS:
-        classpath = os.pathsep.join([prepare_project(project, workdir), libraries])
-        tests = saved_tests(project)
-        with ThreadPoolExecutor(args.jobs) as pool:
-            outcomes = list(pool.map(compile_test, tests, [classpath] * len(tests)))
-        for test, outcome in zip(tests, outcomes, strict=True):
-            path = test.relative_to(REPO_ROOT).as_posix()
-            rows.append({"project": project, "test": path, **outcome})
-        print(f"{project}: {dict(Counter(outcome['status'] for outcome in outcomes))}")
+        print(f"{project}: building and compiling...", flush=True)
+        try:
+            measured = measure_project(project, workdir, libraries, args.jobs)
+        except (OSError, RuntimeError) as error:
+            print(f"{project}: skipped. {error}", file=sys.stderr, flush=True)
+            continue
+        rows += measured
+        done.append(project)
+        # Saved after each project, so an interrupted run keeps what it measured.
+        write_results(partial, rows, done)
+        print(f"{project}: {dict(Counter(row['status'] for row in measured))}", flush=True)
 
-    summary = summarize(rows, {project: attempts_for(project) for project in PROJECTS})
-    write_csv(args.output / "per-test.csv", rows)
-    write_csv(args.output / "summary.csv", summary)
-    print(json.dumps(summary[-1]))
+    if len(done) < len(PROJECTS) or any(row["status"] == NOT_MEASURED for row in rows):
+        where = f"Results so far: {partial}" if done else "Nothing was measured."
+        print(f"Incomplete run. {where}", file=sys.stderr)
+        return 1
+    print(json.dumps(write_results(args.output, rows, done)))
     return 0
 
 

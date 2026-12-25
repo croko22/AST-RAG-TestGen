@@ -1,11 +1,14 @@
 """Tests for scripts/measure_context_coverage.py."""
 
+import csv
 import importlib.util
+import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "measure_context_coverage.py"
 spec = importlib.util.spec_from_file_location("measure_context_coverage", SCRIPT)
 module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module  # worker processes look the module up by name
 spec.loader.exec_module(module)
 
 
@@ -41,7 +44,33 @@ def test_measure_project_separates_same_package_from_other_packages(tmp_path):
     counts = module.measure_project(tmp_path, {"Service", "NotThere"})
 
     assert counts["classes"] == 1
+    assert counts["classes_without_source"] == 1
     assert counts["classes_using_project_types"] == 1
     assert counts["classes_with_no_context"] == 0
     assert (counts["same_package_types"], counts["same_package_in_prompt"]) == (1, 0)
     assert (counts["other_package_types"], counts["other_package_in_prompt"]) == (1, 1)
+
+
+def test_main_reads_the_given_test_list_and_reports_unmatched_classes(
+    monkeypatch, tmp_path, capsys
+):
+    write(tmp_path, "work/src/demo/src/main/java/a/A.java", "package a;\npublic class A { }")
+    write(
+        tmp_path,
+        "tests.csv",
+        "project,test\ndemo,run_1/ATest.java\ndemo,run_2/ATest.java\ndemo,run_3/GoneTest.java\n",
+    )
+    output = tmp_path / "summary.csv"
+    argv = ["x", "--workdir", str(tmp_path / "work"), "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--tests", str(tmp_path / "tests.csv")])
+
+    module.main()
+
+    with output.open(encoding="utf-8") as handle:
+        total = list(csv.DictReader(handle))[-1]
+    assert (total["project"], total["classes"], total["classes_without_source"]) == (
+        "TOTAL",
+        "1",
+        "1",
+    )
+    assert "3 saved tests" in capsys.readouterr().out

@@ -33,9 +33,11 @@ python scripts/measure_compile_rate.py --workdir /tmp/compile-rate --jobs 10
 
 It clones each project at its upstream commit, builds it, and compiles each test alone, unmodified, with JUnit 5.10.2 and Mockito 5.11.0. Results go to `per-test.csv` and `summary.csv` in this folder.
 
+If a project fails or a test cannot be measured, the other projects still run. The files in this folder are then left unchanged, the partial results go to `<workdir>/partial`, and the exit code is 1. Git and Maven commands stop after 15 minutes each.
+
 ## Limits
 
 - 180 tests from commons-dbutils, commons-validator, cucumber-expressions and datafaker were not kept, so they cannot be measured.
 - The unit is a whole file with about 11 tests. One error fails the file, so do not compare this rate directly with studies that count single methods.
 - Tests were compiled but not executed.
-- `summary.csv` gives the rate over attempts (23.1% in total). The table above uses saved files.
+- `summary.csv` gives the rate over saved files (23.6%) and over all attempts (23.1%). The table above uses saved files.

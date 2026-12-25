@@ -45,6 +45,7 @@ FIELDS = [
     "same_package_in_prompt",
     "other_package_types",
     "other_package_in_prompt",
+    "classes_without_source",
 ]
 
 
@@ -74,7 +75,7 @@ def measure_project(source_root: Path, class_names: set[str]) -> Counter:
         if "/src/test/" not in path.as_posix():
             files.setdefault(path.stem, path)
     sources = {name: path.read_text(errors="ignore") for name, path in files.items()}
-    counts: Counter = Counter()
+    counts: Counter = Counter(classes_without_source=len(class_names - files.keys()))
     with contextlib.redirect_stdout(io.StringIO()):
         retriever = JavaFileRetriever(str(source_root))
         builder = PromptBuilder(retriever, DependencyResolver(retriever))
@@ -98,13 +99,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=OUTPUT_CSV)
+    parser.add_argument(
+        "--tests",
+        type=Path,
+        default=PER_TEST_CSV,
+        help="per-test.csv from measure_compile_rate.py, which lists the classes to check.",
+    )
     args = parser.parse_args()
 
     classes: dict[str, set[str]] = {}
-    with PER_TEST_CSV.open(encoding="utf-8") as handle:
+    saved_tests = 0
+    with args.tests.open(encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             name = Path(row["test"]).stem.removesuffix("Test")
             classes.setdefault(row["project"], set()).add(name)
+            saved_tests += 1
 
     roots = [args.workdir / "src" / project for project in classes]
     with ProcessPoolExecutor() as pool:
@@ -118,6 +127,11 @@ def main() -> None:
         for project, counts in rows:
             writer.writerow([project, *(counts[field] for field in FIELDS)])
             print(project, *(counts[field] for field in FIELDS), sep="\t")
+    total = rows[-1][1]
+    print(
+        f"{saved_tests} saved tests cover {sum(map(len, classes.values()))} distinct classes; "
+        f"{total['classes_without_source']} have no matching source file and were skipped."
+    )
 
 
 if __name__ == "__main__":

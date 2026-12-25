@@ -1,8 +1,8 @@
-project,classes,classes_using_project_types,classes_with_no_context,same_package_types,same_package_in_prompt,other_package_types,other_package_in_prompt
-commons-cli,14,12,9,49,7,0,0
-commons-collections4,337,296,64,382,11,649,455
-ice4j,161,146,99,402,38,481,30
-jsoup,80,73,11,195,10,305,159
-morel,134,114,37,387,13,574,161
-rtree,85,76,24,141,4,275,126
-TOTAL,811,717,244,1556,83,2284,931
+project,classes,classes_using_project_types,classes_with_no_context,same_package_types,same_package_in_prompt,other_package_types,other_package_in_prompt,classes_without_source
+commons-cli,14,12,9,49,7,0,0,0
+commons-collections4,337,296,64,382,11,649,455,0
+ice4j,161,146,99,402,38,481,30,1
+jsoup,80,73,11,195,10,305,159,2
+morel,134,114,37,387,13,574,161,2
+rtree,85,76,24,141,4,275,126,1
+TOTAL,811,717,244,1556,83,2284,931,6
