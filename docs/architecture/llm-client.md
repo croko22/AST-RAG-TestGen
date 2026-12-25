@@ -33,6 +33,7 @@ class LLMConfig:
 
 **API Key Loading**: Automatically loads from environment variables:
 - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GLM_API_KEY`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`
+- `OPENROUTER_PROVIDER_ORDER`: the only OpenRouter hosts to use, in order and separated by commas (`coreweave/fp16,groq`). Without it, OpenRouter chooses a host for each call
 
 ## Main Interface
 

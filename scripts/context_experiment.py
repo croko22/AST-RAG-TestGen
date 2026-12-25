@@ -59,13 +59,14 @@ SAMPLE_SIZE = 100
 SEED = 2027
 MIN_PER_PROJECT = 5
 BOOTSTRAP_SAMPLES = 10_000
-# Settings of the June 2026 runs.
-PROVIDER = "nvidia"
-MODEL = "meta/llama-3.3-70b-instruct"
+# The model and settings of the June 2026 runs. NVIDIA, which served them, retired the model.
+PROVIDER = "openrouter"
+MODEL = "meta-llama/llama-3.3-70b-instruct"
+HOST = "coreweave/fp16"
 TEMPERATURE = 0.3
 MAX_TOKENS = 4096
-# Wrong key, no access or unknown model: every other call would fail too.
-FATAL_STATUS = {401, 403, 404}
+# Wrong key, no credit, no access, or unknown or retired model: every other call would fail too.
+FATAL_STATUS = {401, 402, 403, 404, 410}
 
 BUILD_CONTEXTS = """
 import contextlib, json, sys
@@ -289,7 +290,9 @@ def generate(root: Path, workdir: Path, client, arms: list[str], jobs: int, limi
             reason = f"{type(error).__name__} {status or ''}".strip()
             print(f"{arm} {case.project}/{case.name}: {reason}", file=sys.stderr)
             if status in FATAL_STATUS:
-                print("Stopping: check the API key and the model name.", file=sys.stderr)
+                print(
+                    "Stopping: check the API key, the credit and the model name.", file=sys.stderr
+                )
                 stopped.set()
             return False
         write_text(reply_path(root, arm, case), reply or "")
@@ -300,24 +303,31 @@ def generate(root: Path, workdir: Path, client, arms: list[str], jobs: int, limi
         return sum(not saved for saved in pool.map(ask, calls))
 
 
-def create_client(provider: str, model: str):
+def create_client(provider: str, model: str, host: str | None = None):
     from llm.client_new import LLMClient, LLMConfig
 
+    if (provider == "openrouter") != bool(host):
+        raise SystemExit("OpenRouter needs one --host, and other providers accept none.")
     config = LLMConfig(
-        provider=provider, model=model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS
+        provider=provider,
+        model=model,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+        provider_order=[host] if host else None,
     )
     if not config.api_key:
         raise SystemExit(f"No API key for {provider}. Add it to .env first.")
     return LLMClient(config)
 
 
-def run_settings(client, provider: str, model: str) -> dict:
+def run_settings(client, provider: str, model: str, host: str | None = None) -> dict:
     """Describe everything that shapes a reply, apart from the frozen prompts."""
     # The marks show where the class and its context go, so their position counts too.
     instructions = client.adapter.build_user_prompt("<code>", "<context>")
     return {
         "provider": provider,
         "model": model,
+        "host": host,
         "temperature": TEMPERATURE,
         "max_tokens": MAX_TOKENS,
         "instructions_sha256": digest(client.adapter.build_system_prompt(), instructions),
@@ -432,6 +442,10 @@ def main(argv: list[str] | None = None) -> int:
     generate_step = steps.add_parser("generate", help="Ask the model for the missing replies.")
     generate_step.add_argument("--provider", default=PROVIDER)
     generate_step.add_argument("--model", default=MODEL)
+    generate_step.add_argument(
+        "--host",
+        help=f"The only OpenRouter host to use (default: {HOST}). Not for other providers.",
+    )
     generate_step.add_argument("--limit", type=int, help="Use only the first N classes.")
 
     evaluate_step = steps.add_parser("evaluate", help="Compile the replies and compare the arms.")
@@ -463,8 +477,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.step == "generate":
-        client = create_client(args.provider, args.model)
-        check_settings(root, run_settings(client, args.provider, args.model))
+        host = args.host or (HOST if args.provider == "openrouter" else None)
+        client = create_client(args.provider, args.model, host)
+        check_settings(root, run_settings(client, args.provider, args.model, host))
         missing = generate(root, workdir, client, args.arms, args.jobs, args.limit)
         print(f"{missing} replies missing." if missing else "All replies saved.")
         return 1 if missing else 0

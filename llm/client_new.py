@@ -37,7 +37,7 @@ class LLMConfig:
     temperature: float = 0.3
     top_p: float = 1.0
     # For OpenRouter specific settings
-    provider_order: list[str] | None = None  # Fallback providers for OpenRouter
+    provider_order: list[str] | None = None  # The only hosts it may use, in order
 
     def __post_init__(self):
         """Load API key from environment if not provided."""
@@ -185,6 +185,7 @@ class LLMClient:
             max_tokens=config.max_tokens,
             temperature=config.temperature,
             top_p=config.top_p,
+            provider_order=config.provider_order,
         )
 
         return adapter_class(adapter_config)

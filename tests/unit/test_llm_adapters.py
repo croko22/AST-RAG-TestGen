@@ -97,8 +97,8 @@ class TestAnthropicAdapter:
         assert stub.calls[0]["top_p"] == 1.0
 
 
-def _cfg(model: str = "test-model", base_url: str | None = None) -> LLMAdapterConfig:
-    return LLMAdapterConfig(api_key="test-key", model=model, base_url=base_url)
+def _cfg(model: str = "test-model", **options) -> LLMAdapterConfig:
+    return LLMAdapterConfig(api_key="test-key", model=model, **options)
 
 
 @pytest.mark.parametrize(
@@ -170,3 +170,70 @@ def test_gemini_adapter_generate_test_uses_generate_content():
     assert captured["contents"]
     assert captured["config"].system_instruction
     assert captured["config"].max_output_tokens == adapter.config.max_tokens
+
+
+def _openrouter_adapter(response, **config):
+    """Return an OpenRouter adapter that always gets this response, and its requests."""
+    adapter = OpenRouterAdapter(_cfg(**config))
+    requests: list[dict] = []
+
+    def fake_create(**kwargs):
+        requests.append(kwargs)
+        return response
+
+    adapter.client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create))
+    )
+    return adapter, requests
+
+
+def _completion(content="class GeneratedTest {}", **extra):
+    choice = SimpleNamespace(
+        message=SimpleNamespace(content=content), finish_reason=extra.pop("finish_reason", "stop")
+    )
+    return SimpleNamespace(**{"choices": [choice], **extra})
+
+
+def test_openrouter_uses_only_the_chosen_hosts():
+    adapter, requests = _openrouter_adapter(_completion(), provider_order=["coreweave/fp16"])
+
+    assert adapter.generate_test("class A {}", "") == "class GeneratedTest {}"
+    assert requests[0]["extra_body"] == {
+        "provider": {"order": ["coreweave/fp16"], "allow_fallbacks": False}
+    }
+
+
+def test_openrouter_chooses_the_host_when_none_is_given():
+    adapter, requests = _openrouter_adapter(_completion())
+
+    adapter.generate_test("class A {}", "")
+    assert not requests[0].get("extra_body")
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _completion("class Partial {", finish_reason="error"),
+        _completion("class Partial {", error={"code": 502, "message": "lost"}),
+        _completion(choices=None, error={"code": 502, "message": "lost"}),
+    ],
+)
+def test_openrouter_reports_a_failure_sent_as_a_success(response):
+    adapter, _ = _openrouter_adapter(response)
+
+    with pytest.raises(RuntimeError, match="OpenRouter"):
+        adapter.generate_test("class A {}", "")
+
+
+def test_client_passes_the_chosen_hosts_to_the_adapter():
+    from llm.client_new import LLMClient, LLMConfig
+
+    config = LLMConfig(provider="openrouter", api_key="k", provider_order=["groq"])
+    assert LLMClient(config).adapter.config.provider_order == ["groq"]
+
+
+def test_hosts_can_be_set_as_a_comma_separated_variable(monkeypatch):
+    from config import LLMProviderConfig
+
+    monkeypatch.setenv("OPENROUTER_PROVIDER_ORDER", "coreweave/fp16, groq")
+    assert LLMProviderConfig(_env_file=None).provider_order == ["coreweave/fp16", "groq"]

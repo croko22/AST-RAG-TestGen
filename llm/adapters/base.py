@@ -20,6 +20,7 @@ class LLMAdapterConfig:
     max_tokens: int = 4096
     temperature: float = 0.3
     top_p: float = 1.0
+    provider_order: list[str] | None = None  # Only OpenRouter uses it
 
 
 class BaseLLMAdapter(ABC):
