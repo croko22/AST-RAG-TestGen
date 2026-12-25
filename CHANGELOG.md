@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Make `pyproject.toml` the only dependency list, add `uv.lock`, and remove `requirements.txt`
+- Add an end-to-end smoke test with the real Java parser and Maven, run in CI
 - Documentation overhaul: fix repository URLs, add CHANGELOG, CONTRIBUTING, and LICENSE files
 - Add missing `NVIDIA_API_KEY` to `.env.template`
 - Add Java 11+ JDK prerequisite to README and replication guide

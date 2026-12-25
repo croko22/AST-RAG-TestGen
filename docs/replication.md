@@ -24,7 +24,15 @@ conda env create -f environment.yml
 conda activate ast-rag-testgen
 ```
 
-### Option B: pip
+### Option B: uv (exact locked versions, same as CI)
+
+```bash
+uv sync --locked --extra dev
+```
+
+Prefix later commands with `uv run`.
+
+### Option C: pip
 
 ```bash
 # Install the package in editable mode with development tools
