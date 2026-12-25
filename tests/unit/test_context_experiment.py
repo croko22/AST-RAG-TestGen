@@ -1,6 +1,7 @@
 """Tests for scripts/context_experiment.py."""
 
 import csv
+import functools
 import importlib.util
 import json
 import shutil
@@ -82,7 +83,7 @@ def test_generate_saves_each_reply_and_only_repeats_missing_ones(experiment, tmp
     assert second.calls == ["after context"] * 2
 
 
-@pytest.mark.parametrize("status", [401, 403, 404])
+@pytest.mark.parametrize("status", [401, 402, 403, 404, 410])
 def test_generate_stops_when_every_call_would_fail(experiment, tmp_path, capsys, status):
     client = FakeClient()
 
@@ -172,6 +173,28 @@ def test_create_client_needs_a_key(monkeypatch):
 
     with pytest.raises(SystemExit, match="No API key for nvidia"):
         module.create_client("nvidia", "m")
+
+
+def test_the_host_is_pinned_and_recorded(monkeypatch):
+    import llm.client_new as clients
+
+    with_key = functools.partial(clients.LLMConfig, api_key="k")
+    monkeypatch.setattr(clients, "LLMConfig", with_key)
+    pinned = module.create_client("openrouter", "m", "coreweave/fp16")
+
+    assert pinned.adapter.config.provider_order == ["coreweave/fp16"]
+    settings = module.run_settings(pinned, "openrouter", "m", "coreweave/fp16")
+    assert settings["host"] == "coreweave/fp16"
+
+
+def test_openrouter_needs_a_host():
+    with pytest.raises(SystemExit, match="host"):
+        module.create_client("openrouter", "m")
+
+
+def test_a_host_is_only_for_openrouter():
+    with pytest.raises(SystemExit, match="host"):
+        module.create_client("nvidia", "m", "coreweave/fp16")
 
 
 def test_generate_refuses_a_prompt_that_changed(experiment, tmp_path):

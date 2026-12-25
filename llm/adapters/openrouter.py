@@ -46,9 +46,16 @@ class OpenRouterAdapter(BaseLLMAdapter):
 
         Returns:
             Generated test code.
+
+        Raises:
+            RuntimeError: If the host failed before finishing the reply.
         """
         system_prompt = self.build_system_prompt()
         user_prompt = self.build_user_prompt(code_under_test, dependency_context)
+
+        # Hosts run the same model at different precision, so a chosen host has no fallback.
+        hosts = self.config.provider_order
+        routing = {"provider": {"order": hosts, "allow_fallbacks": False}} if hosts else None
 
         response = self.client.chat.completions.create(
             model=self.config.model,
@@ -65,7 +72,13 @@ class OpenRouterAdapter(BaseLLMAdapter):
             max_tokens=self.config.max_tokens,
             temperature=self.config.temperature,
             top_p=self.config.top_p,
+            extra_body=routing,
         )
+
+        # A call that breaks midway still arrives as HTTP 200, sometimes with part of the text.
+        error = getattr(response, "error", None)
+        if error or not response.choices or response.choices[0].finish_reason == "error":
+            raise RuntimeError(f"OpenRouter could not finish the reply: {error}")
 
         content = response.choices[0].message.content
         if content is None:

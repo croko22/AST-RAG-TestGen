@@ -10,11 +10,13 @@
 | `before` | As in the June 2026 runs: code at `e0adca7`, at most 5 dependencies |
 | `after` | Current code, at most 30 dependencies |
 
-The class source, instructions, model (`meta/llama-3.3-70b-instruct`), temperature (0.3) and output limit (4,096 tokens) are the same in all arms, and equal to the June settings.
+The class source, instructions, model (Llama 3.3 70B Instruct), temperature (0.3) and output limit (4,096 tokens) are the same in all arms, and equal to the June settings.
+
+**The service is not the one used in June.** NVIDIA retired the model: on 2026-12-25 it answered 410 to the first six calls, and no reply was saved. The run now uses OpenRouter with one fixed host, `coreweave/fp16`, because hosts serve the model at different precision. All arms use that host, so the comparison between them is not affected.
 
 ## Run it
 
-You need git, Maven, a JDK and an API key in `.env` (`NVIDIA_API_KEY`).
+You need git, Maven, a JDK and an API key in `.env` (`OPENROUTER_API_KEY`).
 
 ```bash
 W=/tmp/compile-rate
@@ -25,7 +27,7 @@ python scripts/context_experiment.py evaluate --workdir $W            # no model
 ```
 
 - After `prepare`, `git diff` must show no change in `classes.csv`. That file has the hash of each prompt.
-- `generate` can be stopped and repeated. It only asks for missing replies, and refuses to mix models, settings or instructions.
+- `generate` can be stopped and repeated. It only asks for missing replies, and refuses to mix models, hosts, settings or instructions.
 - `evaluate` writes no summary if a test could not be measured. Run it again in that case.
 - The full run reads about 1.1 million tokens and writes at most 1.2 million.
 - In June, projects averaged between 12 and 139 seconds per call. At that speed, four calls at a time need between 15 minutes and 3 hours.
@@ -47,7 +49,7 @@ The 100 classes were drawn with seed 2027 from the 717 benchmark classes that us
 
 ## Rehearsal
 
-The saved June tests of these 100 classes went through `evaluate` in place of the `before` replies. The status equals the [published one](../compile-rate/README.md) for 96 of them. The other 4 were syntax errors that became other compile errors, because Markdown fences are now removed. 19 compile as generated and 30 with the package line.
+The saved June tests of these 100 classes went through `evaluate` in place of the `before` replies. The status equals the [published one](../compile-rate/README.md) for 96 of them. The other 4 were syntax errors that became other compile errors, because Markdown fences are now removed. 19 compile as generated and 30 with the package line. These numbers are only a rough reference for `before`, since another service produced those tests.
 
 ## Limits
 

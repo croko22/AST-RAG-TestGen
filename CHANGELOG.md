@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `scripts/measure_context_coverage.py`, which shows how much project context reaches the prompt
 - Add the 2027 research plan
 - Add `scripts/context_experiment.py`, which compares no context, the June 2026 context and the current one
+- Use only the hosts in `OPENROUTER_PROVIDER_ORDER`, which was read and then ignored, and report
+  OpenRouter calls that break midway as errors instead of saving the partial text
 - Send recursively resolved dependencies to the model. They were computed and then ignored, so
   prompts only had direct dependencies. `max_depth` (default 2) is now separate from `max_dependencies`
 - Include every project type a class uses: superclasses, interfaces, types used only in method bodies,
