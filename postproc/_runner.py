@@ -7,6 +7,7 @@ single module.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -36,7 +37,9 @@ def run_command(cmd: str, cwd: Path, timeout: int = 600) -> CommandResult:
         CommandResult with success flag, output streams, and return code.
     """
     shell_ops = ["|", ">", "<", "&&", "||", ";", "$", "`", "(", ")"]
-    use_shell = any(op in cmd for op in shell_ops)
+    # On Windows, wrappers like mvn.cmd/mvn.bat are only resolvable through a
+    # shell; CreateProcess does not apply PATHEXT to a bare command name.
+    use_shell = os.name == "nt" or any(op in cmd for op in shell_ops)
 
     try:
         if use_shell:
@@ -127,12 +130,21 @@ def run_git(*args: str, **kwargs) -> str:
 def get_toolchain_version(tool: str, flag: str = "-version") -> str:
     """Get the first line of a tool's version output, or 'unknown' on failure."""
     try:
-        result = subprocess.run(
-            [tool, flag],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
+        if os.name == "nt":
+            result = subprocess.run(
+                f"{tool} {flag}",
+                shell=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        else:
+            result = subprocess.run(
+                [tool, flag],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
         output = result.stderr or result.stdout
         if output:
             return output.split("\n")[0].strip()

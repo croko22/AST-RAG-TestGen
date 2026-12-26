@@ -30,3 +30,11 @@ class TestParseTestTotals:
 def test_substring_classifier_is_gone():
     """Compilation diagnostics come from postproc.diagnostics, not substring matching."""
     assert not hasattr(_runner, "classify_output")
+
+
+def test_run_command_resolves_plain_commands_without_shell_operators(tmp_path):
+    """Plain commands (and Windows .cmd wrappers such as mvn) must resolve."""
+    result = _runner.run_command("echo hello", tmp_path)
+
+    assert result.success
+    assert "hello" in result.stdout.lower()
