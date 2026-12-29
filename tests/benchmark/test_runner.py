@@ -139,6 +139,7 @@ def test_execute_runs_continues_after_failure(tmp_path):
         retry_count = 0
         repair_attempts = 0
         project_root = "project"
+        context = "ast"
 
     failing_plan = FailingPlan()
 
