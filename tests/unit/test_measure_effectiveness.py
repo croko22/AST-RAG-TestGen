@@ -74,10 +74,11 @@ def test_summarize_reports_missing_values_apart_and_counts_uncompiled_tests_as_z
         "passed": 4,
         "line_pct": 80.0,
         "branch_pct": "",
+        "method_pct": 60.0,
         "mutants": 10,
         "killed": 5,
     }
-    no_lines = base | {"passed": 2, "line_pct": "", "mutants": "", "killed": ""}
+    no_lines = base | {"passed": 2, "line_pct": "", "method_pct": "", "mutants": "", "killed": ""}
     timed_out = dict.fromkeys(base, "") | {"project": "p"}
     result = effectiveness.summarize([base, no_lines, timed_out], saved=10)
     assert result["compiled"] == 3
@@ -86,6 +87,7 @@ def test_summarize_reports_missing_values_apart_and_counts_uncompiled_tests_as_z
     assert (result["methods"], result["methods_passed"]) == (8, 6)
     assert (result["line_pct_compiled"], result["line_n"]) == (80.0, 1)
     assert (result["branch_pct_compiled"], result["branch_n"]) == (None, 0)
+    assert (result["method_pct_compiled"], result["method_n"]) == (60.0, 1)
     assert (result["mutation_pct_measured"], result["mutation_n"]) == (50.0, 1)
     assert result["line_pct_all_saved"] == 8.0
 
@@ -96,6 +98,7 @@ def test_summarize_counts_files_where_nothing_passes_as_zero_mutation():
         "passed": 2,
         "line_pct": 90.0,
         "branch_pct": "",
+        "method_pct": 90.0,
         "mutants": 4,
         "killed": 4,
     }
@@ -103,3 +106,54 @@ def test_summarize_counts_files_where_nothing_passes_as_zero_mutation():
     result = effectiveness.summarize([passing, failing], saved=2)
     assert result["mutation_pct_measured"] == 100.0
     assert result["mutation_pct_with_failing"] == 50.0
+
+
+def test_human_test_is_in_the_same_package_with_a_usual_name(tmp_path):
+    folder = "src/test/java/a/b"
+    write(tmp_path / folder / "TestFoo.java", "")
+    assert effectiveness.human_test("a.b.Foo", tmp_path).name == "TestFoo.java"
+    write(tmp_path / folder / "FooTest.java", "")
+    assert effectiveness.human_test("a.b.Foo", tmp_path).name == "FooTest.java"
+    assert effectiveness.human_test("a.Foo", tmp_path) is None
+
+
+def test_human_tests_lists_each_class_once(tmp_path):
+    write(tmp_path / "src/p/src/test/java/a/FooTest.java", "")
+    sizes = [{"project": "p", "test": f"run_{n}/FooTest.java", "class": "a.Foo"} for n in (1, 2)]
+    sizes += [{"project": "p", "test": "x", "class": name} for name in ("a.Bar", "")]
+    found = effectiveness.human_tests(sizes, tmp_path)
+    assert [row["test"] for row in found] == ["src/test/java/a/FooTest.java"]
+
+
+def test_count_mutants_adds_nested_classes_to_their_outer_class(tmp_path):
+    names = ["a.Foo", "a.Foo$Inner", "a.FooBar"]
+    body = "".join(f"<mutation><mutatedClass>{n}</mutatedClass></mutation>" for n in names)
+    report = write(tmp_path / "mutations.xml", f"<mutations>{body}</mutations>")
+    assert effectiveness.count_mutants(report) == {"a.Foo": 2, "a.FooBar": 1}
+
+
+def test_run_all_repeats_a_timeout_alone_and_keeps_the_order():
+    calls = []
+
+    def measure_one(test):
+        calls.append(test["class"])
+        late = test["class"] == "B" and calls.count("B") == 1
+        return test | {"problem": "run_timeout" if late else ""}
+
+    rows = effectiveness.run_all(measure_one, [{"class": name} for name in "ABC"], jobs=1)
+    assert calls == ["A", "B", "C", "B"]
+    assert [(row["class"], row["problem"]) for row in rows] == [("A", ""), ("B", ""), ("C", "")]
+
+
+def test_package_globs_go_down_to_the_first_package_with_classes(tmp_path):
+    write(tmp_path / "org/jsoup/Jsoup.class", "")
+    write(tmp_path / "org/jsoup/nodes/Node.class", "")
+    write(tmp_path / "META-INF/versions/11/org/jsoup/Jsoup.class", "")
+    assert effectiveness.package_globs(tmp_path) == ["org.jsoup.*"]
+
+
+def test_service_sources_are_the_listed_classes_of_the_project(tmp_path):
+    listener = write(tmp_path / "java/a/Listener.java", "")
+    write(tmp_path / "resources/META-INF/services/x.Listener", "# ours\na.Listener\nlib.Other\n")
+    assert effectiveness.service_sources(tmp_path) == [listener]
+    assert effectiveness.service_sources(tmp_path / "java") == []
