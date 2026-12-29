@@ -129,7 +129,11 @@ def create_modern_cli():
         output: str = Opt(
             default_bench, "--output", "-o", help="Output directory for benchmark results"
         ),
-        dry_run: bool = Opt(False, "--dry-run", help="Run benchmark without actual generation"),
+        dry_run: bool = Opt(
+            False,
+            "--dry-run",
+            help="Write the prompts and estimate calls and tokens without calling a model",
+        ),
     ) -> None:
         """Run benchmarks using a manifest file."""
         from orchestration.benchmark import run_benchmark_mode

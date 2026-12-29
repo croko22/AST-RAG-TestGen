@@ -96,7 +96,7 @@ Examples:
         "--benchmark-dry-run",
         dest="benchmark_dry_run",
         action="store_true",
-        help="Run benchmark without actual generation (for testing)",
+        help="Write the prompts and estimate calls and tokens without calling a model",
     )
 
     # Legacy mode arguments
