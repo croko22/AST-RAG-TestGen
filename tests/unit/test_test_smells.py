@@ -182,6 +182,20 @@ def test_main_writes_the_counts(monkeypatch, tmp_path):
     assert read(tmp_path / "out" / "summary.csv")[-1]["AR"] == "1.0"
 
 
+def test_main_reads_a_list_of_project_tests(monkeypatch, tmp_path):
+    args = fake_run(monkeypatch, tmp_path, {"detected_tests": 1, "counts": {}})
+    human = tmp_path / "work" / "src" / "p" / "src" / "test" / "java" / "BarTest.java"
+    human.parent.mkdir(parents=True)
+    human.write_text("class BarTest { @Test public void a() {} }")
+    listing = tmp_path / "human.csv"
+    listing.write_text("project,test,problem\np,src/test/java/BarTest.java,\n")
+
+    assert smells.main([*args, "--tests", str(listing)]) == 0
+
+    (measured,) = read(tmp_path / "out" / "per-test.csv")
+    assert (measured["test"], measured["compile_status"]) == ("src/test/java/BarTest.java", "ok")
+
+
 JAR = os.environ.get("TEST_SMELL_JAR")
 
 
