@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Run the saved tests that compile and measure whether they are useful.
+
+For each test it reports the test methods that pass, the line and branch coverage
+of the class under test (JaCoCo) and its mutation score (PIT). It makes no model
+calls. Run scripts/measure_compile_rate.py first: this script reuses the projects
+that it clones and builds.
+
+    python scripts/measure_effectiveness.py --workdir /tmp/compile-rate --jobs 8
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from postproc.coverage import parse_coverage
+
+COMPILE_RATE = REPO_ROOT / "docs" / "benchmarks" / "compile-rate" / "per-test.csv"
+OUTPUT_DIR = REPO_ROOT / "docs" / "benchmarks" / "effectiveness"
+CENTRAL = "https://repo1.maven.org/maven2/"
+TOOLS = {
+    "console": "org/junit/platform/junit-platform-console-standalone/1.10.2/"
+    "junit-platform-console-standalone-1.10.2.jar",
+    "agent": "org/jacoco/org.jacoco.agent/0.8.12/org.jacoco.agent-0.8.12-runtime.jar",
+    "jacococli": "org/jacoco/org.jacoco.cli/0.8.12/org.jacoco.cli-0.8.12-nodeps.jar",
+    "pitest": "org/pitest/pitest/1.17.0/pitest-1.17.0.jar",
+    "pitest-entry": "org/pitest/pitest-entry/1.17.0/pitest-entry-1.17.0.jar",
+    "pitest-cli": "org/pitest/pitest-command-line/1.17.0/pitest-command-line-1.17.0.jar",
+    "pitest-junit5": "org/pitest/pitest-junit5-plugin/1.2.1/pitest-junit5-plugin-1.2.1.jar",
+    "commons-text": "org/apache/commons/commons-text/1.12.0/commons-text-1.12.0.jar",
+    "commons-lang3": "org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar",
+}
+RUN_TIMEOUT = 45
+MUTATION_TIMEOUT = 150
+KILLED = {"KILLED", "TIMED_OUT", "MEMORY_ERROR", "RUN_ERROR"}
+
+
+def class_under_test(test_name: str, test_code: str, source_root: Path) -> str | None:
+    """Return the full name of the class that ``FooTest`` tests, or None if unclear."""
+    simple = test_name.removesuffix("Test")
+    names = []
+    for path in source_root.rglob(f"{simple}.java"):
+        parts = path.relative_to(source_root).parts
+        if "test" in parts or "target" in parts:
+            continue
+        package = re.search(r"^\s*package\s+([\w.]+)\s*;", path.read_text(encoding="utf-8"), re.M)
+        names.append(f"{package[1]}.{simple}" if package else simple)
+    if len(names) > 1:
+        names = [name for name in names if f"import {name};" in test_code]
+    return names[0] if len(names) == 1 else None
+
+
+def test_class_name(test_file: Path, test_code: str) -> str:
+    package = re.search(r"^\s*package\s+([\w.]+)\s*;", test_code, re.M)
+    return f"{package[1]}.{test_file.stem}" if package else test_file.stem
+
+
+def parse_summary(output: str) -> tuple[int, int]:
+    """Read ``(found, successful)`` test methods from the JUnit console summary."""
+    found = re.search(r"\[\s*(\d+) tests found", output)
+    passed = re.search(r"\[\s*(\d+) tests successful", output)
+    if not found or not passed:
+        raise ValueError("no JUnit summary")
+    return int(found[1]), int(passed[1])
+
+
+def first_failure(output: str) -> str:
+    """Return the exception type of the first failed test method, if any."""
+    found = re.search(r"^\s*=> ([\w.$]+)", output, re.M)
+    return found[1] if found else ""
+
+
+def mutation_score(report: Path) -> tuple[int, int]:
+    """Read ``(mutants, killed)`` from a PIT XML report."""
+    states = [m.get("status") for m in ET.parse(report).getroot().iter("mutation")]
+    return len(states), sum(state in KILLED for state in states)
+
+
+def library_classpath(workdir: Path, project: str) -> str:
+    """Join the project dependencies and the test libraries, in the order of the compile run."""
+    folders = (workdir / "src" / project, workdir / "test-libraries")
+    paths = [(f / "compile-rate.classpath").read_text(encoding="utf-8").strip() for f in folders]
+    return os.pathsep.join(filter(None, paths))
+
+
+def junit_launcher(classpath: str, folder: Path) -> Path:
+    """Return the JUnit launcher that matches the project: PIT crashes with any other version."""
+    version = re.search(r"junit-platform-engine-([\d.]+)\.jar", classpath)
+    if version is None:
+        raise ValueError("no JUnit Platform engine in the classpath")
+    name = f"junit-platform-launcher-{version[1]}.jar"
+    if not (folder / name).exists():
+        location = f"org/junit/platform/junit-platform-launcher/{version[1]}/{name}"
+        urllib.request.urlretrieve(CENTRAL + location, folder / name)
+    return folder / name
+
+
+def _run(command: list[str], cwd: Path, timeout: int) -> str:
+    result = subprocess.run(
+        command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout
+    )
+    return result.stdout + result.stderr
+
+
+def measure(row: dict, workdir: Path, tools: dict[str, Path], mutate: bool) -> dict:
+    """Run one test alone and describe the outcome."""
+    project, test_file = row["project"], REPO_ROOT / row["test"]
+    source = workdir / "src" / project
+    outcome: dict = dict.fromkeys(
+        ["class", "tests", "passed", "line_pct", "branch_pct", "mutants", "killed"], ""
+    )
+    outcome["first_failure"] = outcome["problem"] = ""
+    code = test_file.read_text(encoding="utf-8")
+    target = class_under_test(test_file.stem, code, source)
+    record = {"project": project, "test": row["test"], **outcome}
+    if target is None:
+        return record | {"problem": "class_not_identified"}
+    record["class"] = target
+    classes = source / "target" / "classes"
+    with tempfile.TemporaryDirectory(prefix="effect_", ignore_cleanup_errors=True) as folder:
+        run = Path(folder)
+        (run / "out").mkdir()
+        classpath = os.pathsep.join(
+            filter(None, [str(run / "out"), str(classes), library_classpath(workdir, project)])
+        )
+        try:
+            _run(
+                ["javac", "-proc:none", "-nowarn", "-encoding", "UTF-8", "-d", str(run / "out")]
+                + ["-cp", classpath, str(test_file)],
+                run,
+                RUN_TIMEOUT,
+            )
+            output = _run(
+                ["java", "-XX:TieredStopAtLevel=1", "-Djava.awt.headless=true"]
+                + [f"-javaagent:{tools['agent']}=destfile={run / 'jacoco.exec'},includes={target}*"]
+                + ["-jar", str(tools["console"]), "execute", "-cp", classpath]
+                + ["--select-class", test_class_name(test_file, code)]
+                + ["--details", "summary", "--disable-banner"],
+                run,
+                RUN_TIMEOUT,
+            )
+            if "tests found" not in output:
+                return record | {"problem": "no_junit_summary"}
+            record["tests"], record["passed"] = parse_summary(output)
+            record["first_failure"] = first_failure(output)
+            relative = Path(*target.split("."))
+            files = [
+                path
+                for path in (classes / relative.parent).glob(f"{relative.name}*.class")
+                if path.stem == relative.name or path.stem.startswith(f"{relative.name}$")
+            ]
+            report = ["java", "-jar", str(tools["jacococli"]), "report", str(run / "jacoco.exec")]
+            for path in files:
+                report += ["--classfiles", str(path)]
+            _run([*report, "--xml", str(run / "jacoco.xml")], run, RUN_TIMEOUT)
+            coverage = parse_coverage(run / "jacoco.xml", target)
+            for key in ("line_pct", "branch_pct"):
+                value = getattr(coverage, key)
+                record[key] = "" if value is None else round(value, 1)
+            if mutate and record["passed"]:
+                _mutate(record, target, test_class_name(test_file, code), run, classpath, tools)
+        except subprocess.TimeoutExpired as error:
+            stage = "mutation" if "pitest" in " ".join(error.cmd) else "run"
+            record["problem"] = f"{stage}_timeout"
+    return record
+
+
+def _mutate(
+    record: dict, target: str, test: str, run: Path, classpath: str, tools: dict[str, Path]
+) -> None:
+    pit = [str(tools[name]) for name in tools if name.startswith(("pitest", "commons"))]
+    full = os.pathsep.join(
+        [*pit, classpath, str(junit_launcher(classpath, tools["pitest"].parent))]
+    )
+    _run(
+        ["java", "-cp", full, "org.pitest.mutationtest.commandline.MutationCoverageReport"]
+        + ["--reportDir", str(run / "pit"), "--targetClasses", f"{target},{target}$*"]
+        + ["--targetTests", test, "--sourceDirs", str(run), "--outputFormats", "XML"]
+        + ["--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"],
+        run,
+        MUTATION_TIMEOUT,
+    )
+    report = run / "pit" / "mutations.xml"
+    if report.exists():
+        record["mutants"], record["killed"] = mutation_score(report)
+    else:
+        record["problem"] = "no_mutation_report"
+
+
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def summarize(rows: list[dict], saved: int) -> dict:
+    """Aggregate over the tests that compile and, as zero otherwise, over all saved tests."""
+    ran = [row for row in rows if row["tests"] != ""]
+    line = [float(row["line_pct"]) for row in ran if row["line_pct"] != ""]
+    branch = [float(row["branch_pct"]) for row in ran if row["branch_pct"] != ""]
+    scores = [
+        100 * int(r["killed"]) / int(r["mutants"]) for r in ran if r["mutants"] not in ("", 0)
+    ]
+    # PIT needs a passing test, so a file where every method fails has no score: it detects nothing.
+    nothing_passes = sum(row["passed"] == 0 and row["line_pct"] != "" for row in ran)
+    return {
+        "saved": saved,
+        "compiled": len(rows),
+        "ran": len(ran),
+        "all_methods_pass": sum(row["tests"] == row["passed"] and row["tests"] > 0 for row in ran),
+        "methods": sum(row["tests"] for row in ran),
+        "methods_passed": sum(row["passed"] for row in ran),
+        "line_pct_compiled": _mean(line),
+        "branch_pct_compiled": _mean(branch),
+        "mutation_pct_measured": _mean(scores),
+        "mutation_pct_with_failing": _mean(scores + [0.0] * nothing_passes),
+        "line_n": len(line),
+        "branch_n": len(branch),
+        "mutation_n": len(scores),
+        "line_pct_all_saved": round(sum(line) / saved, 1) if saved else None,
+    }
+
+
+def fetch_tools(folder: Path) -> dict[str, Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = {}
+    for name, location in TOOLS.items():
+        paths[name] = folder / location.rsplit("/", 1)[1]
+        if not paths[name].exists():
+            urllib.request.urlretrieve(CENTRAL + location, paths[name])
+    return paths
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workdir", type=Path, required=True, help="Folder of the compile run.")
+    parser.add_argument("--output", type=Path, default=OUTPUT_DIR, help="Folder for the CSV files.")
+    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--project", help="Measure only this project.")
+    parser.add_argument("--no-mutation", action="store_true", help="Skip PIT.")
+    args = parser.parse_args(argv)
+
+    workdir = args.workdir.resolve()
+    tools = fetch_tools(workdir / "effectiveness-tools")
+    with COMPILE_RATE.open(encoding="utf-8") as handle:
+        saved = [r for r in csv.DictReader(handle) if args.project in (None, r["project"])]
+    compiled = [row for row in saved if row["status"] == "ok"]
+    for project in {row["project"] for row in compiled}:
+        # Download before the threads start, so that they never write the same file.
+        junit_launcher(library_classpath(workdir, project), tools["pitest"].parent)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        rows = []
+        for row in pool.map(lambda r: measure(r, workdir, tools, not args.no_mutation), compiled):
+            rows.append(row)
+            print(f"{len(rows)}/{len(compiled)} {row['class']} {row['problem']}", file=sys.stderr)
+    if not rows:
+        print("No saved test of this project compiles.")
+        return 0
+    projects = list(dict.fromkeys(row["project"] for row in saved))
+    summary = []
+    for project in [*projects, "TOTAL"]:
+        chosen = [r for r in rows if project in ("TOTAL", r["project"])]
+        count = sum(project in ("TOTAL", r["project"]) for r in saved)
+        summary.append({"project": project, **summarize(chosen, count)})
+    write_csv(args.output / "per-test.csv", rows)
+    write_csv(args.output / "summary.csv", summary)
+    print(json.dumps(summary[-1]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
