@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "project_root": "compile-rate/src/commons-cli",
+  "dataset": [
+    {
+      "id": "commons-cli-GnuParser",
+      "java_file": "src/main/java/org/apache/commons/cli/GnuParser.java"
+    },
+    {
+      "id": "commons-cli-Option",
+      "java_file": "src/main/java/org/apache/commons/cli/Option.java"
+    },
+    {
+      "id": "commons-cli-OptionGroup",
+      "java_file": "src/main/java/org/apache/commons/cli/OptionGroup.java"
+    },
+    {
+      "id": "commons-cli-Parser",
+      "java_file": "src/main/java/org/apache/commons/cli/Parser.java"
+    },
+    {
+      "id": "commons-cli-PosixParser",
+      "java_file": "src/main/java/org/apache/commons/cli/PosixParser.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
+    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+  }
+}

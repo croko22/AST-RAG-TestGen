@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "project_root": "compile-rate/src/rtree",
+  "dataset": [
+    {
+      "id": "rtree-Geometry",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/Geometry.java"
+    },
+    {
+      "id": "rtree-Line",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/Line.java"
+    },
+    {
+      "id": "rtree-LineFloat",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/internal/LineFloat.java"
+    },
+    {
+      "id": "rtree-SelectorMinimalAreaIncrease",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/SelectorMinimalAreaIncrease.java"
+    },
+    {
+      "id": "rtree-Util",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/internal/Util.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
+    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+  }
+}

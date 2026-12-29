@@ -19,6 +19,7 @@ def build_prompt(
     rag_context: str | None = None,
     max_context_tokens: int = 4000,
     feedback_context: str | None = None,
+    context: ContextArm = "ast",
 ) -> tuple[str, str]:
     """Returns (code_under_test, dependency_context)"""
 ```
@@ -28,6 +29,18 @@ once, resolves dependencies once, and passes both objects in.
 `PromptBuilder.build_prompt(java_file_path, ...)` remains as the file-based
 adapter for scripts and the context experiment; it parses once and resolves
 dependencies only when they are not supplied.
+
+## Context Arms
+
+`context` selects the project information in the prompt:
+
+- `ast` (default): the steps below.
+- `none`: only the class and its own public methods. Dependencies are not resolved, and passing
+  dependencies, RAG text or compiler feedback raises an error.
+
+To add an arm, extend `ContextArm` and build its text in `GenerationPipeline.prepare_prompt`. The
+manifest, run IDs, results and dry run take it from there. See
+[context arms](../benchmarks/context-arms/README.md) for the reasons behind `none`.
 
 ## Context Assembly Process
 

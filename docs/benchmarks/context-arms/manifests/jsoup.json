@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "project_root": "compile-rate/src/jsoup",
+  "dataset": [
+    {
+      "id": "jsoup-DataNode",
+      "java_file": "src/main/java/org/jsoup/nodes/DataNode.java"
+    },
+    {
+      "id": "jsoup-ListLinks",
+      "java_file": "src/main/java/org/jsoup/examples/ListLinks.java"
+    },
+    {
+      "id": "jsoup-PseudoTextElement",
+      "java_file": "src/main/java/org/jsoup/nodes/PseudoTextElement.java"
+    },
+    {
+      "id": "jsoup-QueryParser",
+      "java_file": "src/main/java/org/jsoup/select/QueryParser.java"
+    },
+    {
+      "id": "jsoup-Safelist",
+      "java_file": "src/main/java/org/jsoup/safety/Safelist.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
+    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+  }
+}

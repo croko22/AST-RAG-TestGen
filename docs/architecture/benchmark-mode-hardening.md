@@ -22,6 +22,8 @@ Benchmark mode now runs a manifest preflight pass before planning/execution.
 If any `error` finding exists, benchmark mode exits with non-zero status and prints remediation hints.
 Warnings are surfaced but do not block execution.
 
+In a dry run, missing credentials and tools are only warnings, because nothing is called or compiled.
+
 ## Evaluation Isolation
 
 A run measures only its generated test.

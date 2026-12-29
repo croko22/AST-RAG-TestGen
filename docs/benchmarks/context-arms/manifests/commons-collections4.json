@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "project_root": "compile-rate/src/commons-collections4",
+  "dataset": [
+    {
+      "id": "commons-collections4-EditScript",
+      "java_file": "src/main/java/org/apache/commons/collections4/sequence/EditScript.java"
+    },
+    {
+      "id": "commons-collections4-Flat3Map",
+      "java_file": "src/main/java/org/apache/commons/collections4/map/Flat3Map.java"
+    },
+    {
+      "id": "commons-collections4-OrderedBidiMap",
+      "java_file": "src/main/java/org/apache/commons/collections4/OrderedBidiMap.java"
+    },
+    {
+      "id": "commons-collections4-SynchronizedBag",
+      "java_file": "src/main/java/org/apache/commons/collections4/bag/SynchronizedBag.java"
+    },
+    {
+      "id": "commons-collections4-UnmodifiableBidiMap",
+      "java_file": "src/main/java/org/apache/commons/collections4/bidimap/UnmodifiableBidiMap.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
+    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+  }
+}

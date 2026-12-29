@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "project_root": "compile-rate/src/ice4j",
+  "dataset": [
+    {
+      "id": "ice4j-ComponentSocket",
+      "java_file": "src/main/java/org/ice4j/ice/ComponentSocket.java"
+    },
+    {
+      "id": "ice4j-GoogleRelayedCandidateSocket",
+      "java_file": "src/main/java/org/ice4j/socket/GoogleRelayedCandidateSocket.java"
+    },
+    {
+      "id": "ice4j-IceMediaStream",
+      "java_file": "src/main/java/org/ice4j/ice/IceMediaStream.java"
+    },
+    {
+      "id": "ice4j-PeerReflexiveCandidate",
+      "java_file": "src/main/java/org/ice4j/ice/PeerReflexiveCandidate.java"
+    },
+    {
+      "id": "ice4j-StunCandidateHarvester",
+      "java_file": "src/main/java/org/ice4j/ice/harvest/StunCandidateHarvester.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
+    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+  }
+}

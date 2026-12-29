@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add the `none` context arm as a plain-prompt baseline. `matrix.contexts` in the manifest selects
+  `none` or `ast`; the arm is saved with every result and is never pooled with the other in rankings
+- Make the benchmark dry run write the exact prompts and estimate calls and tokens. It needs no API
+  key, JDK or Maven
 - Evaluate generated tests through one path: `evaluate_test_file` in `benchmark/evaluator.py`
   serves both the benchmark runner and the MCP `coverage_suggestions` tool, which now reports
   line and branch coverage (or an explicit reason) instead of `null`; `postproc/validator.py`

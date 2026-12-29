@@ -146,9 +146,12 @@ python main.py generate service.java project/ --print
 # Run benchmark with manifest
 python main.py benchmark benchmark.yaml --output ./results
 
-# Dry run (skip LLM calls)
+# Dry run: write the prompts and estimate calls and tokens, without calling a model
 python main.py benchmark benchmark.yaml --dry-run
 ```
+
+Set `matrix.contexts` in the manifest to `["none", "ast"]` to compare a plain prompt with the AST
+context. See [context arms](docs/benchmarks/context-arms/README.md).
 
 #### Providers Command
 
