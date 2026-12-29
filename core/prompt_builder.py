@@ -6,10 +6,14 @@ with code under test and extracted context.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal, get_args
 
 from core.parsing.models import MethodSignature, ParsedJavaClass
 from core.parsing.outline import format_declarations, public_methods
+
+# Which project context the prompt has. "none" is the plain-prompt baseline.
+ContextArm = Literal["none", "ast"]
+DEFAULT_CONTEXT: ContextArm = "ast"
 
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_CONTEXT_TOKENS = 4000
@@ -24,6 +28,7 @@ def build_prompt(
     max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
     feedback_context: str | None = None,
     format_dependency: DependencyFormatter = format_declarations,
+    context: ContextArm = DEFAULT_CONTEXT,
 ) -> tuple[str, str]:
     """Build the prompt from an already parsed class and its resolved dependencies.
 
@@ -32,9 +37,26 @@ def build_prompt(
     I/O and returns the same text for the same objects. ``format_dependency``
     renders each declaration; the default is the source outline.
 
+    With ``context="none"`` the prompt has the class and the list of its own
+    public methods, which both arms share. Text that comes from other project
+    files is an error there, not something to drop silently.
+
     Returns:
         Tuple of (code_under_test, dependency_context)
     """
+    if context not in get_args(ContextArm):
+        raise ValueError(f"Unknown context arm: {context}")
+    if context == "none":
+        project_text = {
+            "dependencies": dependencies,
+            "rag_context": rag_context,
+            # Compiler errors quote signatures of other project classes.
+            "feedback_context": feedback_context,
+        }
+        given = [name for name, value in project_text.items() if value]
+        if given:
+            raise ValueError(f"The none context cannot include {', '.join(given)}")
+
     dependency_context = _build_dependency_context(
         dependencies, max_dependencies, format_dependency
     )
