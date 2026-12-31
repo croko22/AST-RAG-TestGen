@@ -115,6 +115,13 @@ def test_smells_are_optional(build, tmp_path):
     assert "| m1 | ast | 4 | 75.0 | 50.0 (1) | 80.0 (1) | 100.0 (1) | 25.0 (1) | - |" in markdown
 
 
+def test_the_table_is_built_without_the_human_file_and_says_so(build, tmp_path, capsys):
+    (tmp_path / "h.csv").unlink()
+    assert {model for _, model in build()} == {"m1"}
+    assert "h.csv is missing" in capsys.readouterr().out
+    assert "human row is missing" in (tmp_path / "out" / "table.md").read_text(encoding="utf-8")
+
+
 def test_each_line_of_the_runs_file_adds_a_row(build):
     rows = build(models=("m1", "m2"))
     assert ("compiled", "m2") in rows

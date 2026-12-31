@@ -161,7 +161,10 @@ def build(runs: list[tuple[str, str, list[dict]]], human: list[dict]) -> list[di
     rows = []
     for scope in ("compiled", "all_saved", "all_saved_strict"):
         rows += [table_row(scope, model, prompt, tests) for model, prompt, tests in runs]
-        rows.append(table_row(scope, HUMAN, "", human))
+        if human:
+            rows.append(table_row(scope, HUMAN, "", human))
+    if not human:
+        return rows
     by_class = {test["class"]: test for test in human}
     for scope in ("same_classes_compiled", "same_classes_all"):
         for model, prompt, tests in runs:
@@ -182,7 +185,11 @@ def to_markdown(rows: list[dict]) -> str:
     lines = ["# Results by model and prompt", ""]
     lines += ["Built by `scripts/build_results_table.py`. Do not edit it by hand.", ""]
     lines.append("The [README](README.md) has the rules. In brackets: tests behind the average.")
+    if not any(row["model"] == HUMAN for row in rows):
+        lines += ["", "**The human row is missing:** the human tests were not measured."]
     for scope, title in TITLES.items():
+        if not any(row["scope"] == scope for row in rows):
+            continue
         lines += ["", f"## {title}", "", "| " + " | ".join(header) + " |"]
         lines.append("| --- | --- |" + " ---: |" * (len(header) - 2))
         for row in (row for row in rows if row["scope"] == scope):
@@ -234,7 +241,12 @@ def main(argv: list[str] | None = None) -> int:
             (run["model"], run["prompt"], load_run(**paths, classes=classes, smells=smells))
         )
         class_sizes += read_csv(classes)
-    rows = build(runs, load_human(args.human, class_sizes, args.human_smells))
+    human = []
+    if args.human.exists():
+        human = load_human(args.human, class_sizes, args.human_smells)
+    else:
+        print(f"{args.human} is missing: the table has no human row.")
+    rows = build(runs, human)
     write_csv(args.output / "table.csv", rows)
     (args.output / "table.md").write_text(to_markdown(rows), encoding="utf-8", newline="\n")
     print(f"{len(rows)} rows written to {args.output}")

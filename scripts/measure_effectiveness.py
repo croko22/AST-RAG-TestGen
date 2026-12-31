@@ -23,6 +23,7 @@ import contextlib
 import csv
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -63,6 +64,8 @@ HUMAN_MUTATION_TIMEOUT = 900
 # How often to repeat a row that differs from the published value.
 REPEATS = 5
 METRICS = ("line_pct", "branch_pct", "method_pct")
+# The columns that decide whether two runs of a test agree.
+MEASURED = ("tests", "passed", *METRICS, "mutants", "killed")
 KILLED = {"KILLED", "TIMED_OUT", "MEMORY_ERROR", "RUN_ERROR"}
 
 
@@ -101,10 +104,10 @@ def first_failure(output: str) -> str:
     return found[1] if found else ""
 
 
-def mutation_score(report: Path) -> tuple[int, int]:
-    """Read ``(mutants, killed)`` from a PIT XML report."""
+def mutation_score(report: Path) -> tuple[int, int, int]:
+    """Read ``(mutants, killed, timed out)`` from a PIT XML report. A time-out is a kill."""
     states = [m.get("status") for m in ET.parse(report).getroot().iter("mutation")]
-    return len(states), sum(state in KILLED for state in states)
+    return len(states), sum(state in KILLED for state in states), states.count("TIMED_OUT")
 
 
 def library_classpath(workdir: Path, project: str) -> str:
@@ -134,7 +137,7 @@ def _run(command: list[str], cwd: Path, timeout: int) -> str:
 
 
 def _empty_record(project: str, test: str) -> dict:
-    fields = ["class", "tests", "passed", *METRICS, "mutants", "killed", "first_failure", "problem"]
+    fields = ["class", *MEASURED, "timed_out", "first_failure", "problem"]
     return {"project": project, "test": test, **dict.fromkeys(fields, "")}
 
 
@@ -306,13 +309,14 @@ def _mutate(
     tools: dict[str, Path],
     timeout: int,
 ) -> None:
-    _run(_pit(f"{target},{target}$*", test, run, classpath, tools), cwd, timeout)
+    output = _run(_pit(f"{target},{target}$*", test, run, classpath, tools), cwd, timeout)
     report = run / "pit" / "mutations.xml"
     if not report.exists():
-        record["problem"] = "no_mutation_report"
+        found_none = "No mutations found" in output
+        record["problem"] = "no_mutants" if found_none else "no_mutation_report"
         return
     try:
-        record["mutants"], record["killed"] = mutation_score(report)
+        record["mutants"], record["killed"], record["timed_out"] = mutation_score(report)
     except ET.ParseError:
         # PIT stopped while it was writing the report.
         record["problem"] = "broken_mutation_report"
@@ -495,7 +499,7 @@ def settle(
     settled, log = [], []
     for test, row in zip(tests, rows, strict=True):
         old = before.get((row["project"], row["test"]), {})
-        changed = [key for key in old if key in row and old[key] != str(row[key])]
+        changed = [key for key in MEASURED if old.get(key, str(row.get(key))) != str(row.get(key))]
         if changed:
             repeats = [measure_one(test) for _ in range(REPEATS)]
             texts = [json.dumps(repeat) for repeat in repeats]
@@ -529,6 +533,38 @@ def human_tests(sizes: list[dict], workdir: Path) -> list[dict]:
     return list(found.values())
 
 
+def stability_groups(rows: list[dict], size: int, seed: int, extra: set[str]) -> dict:
+    """Choose the classes to measure again: a random sample, and the ones in doubt.
+
+    ``extra`` holds classes measured on a busy computer. A class can be in two groups.
+    """
+    scored = [row for row in rows if row["mutants"] not in ("", "0")]
+    return {
+        "random": random.Random(seed).sample(scored, min(size, len(scored))),
+        "busy": [row for row in scored if row["class"] in extra],
+        "timed_out": [row for row in scored if row.get("timed_out") not in (None, "", "0")],
+    }
+
+
+def compare_runs(first: dict, again: dict) -> dict:
+    """Put two runs of one test side by side."""
+    pairs = {key: (first[key], str(again[key])) for key in MEASURED if key in first}
+
+    def score(index: int) -> float:
+        mutants, killed = pairs["mutants"][index], pairs["killed"][index]
+        return 100 * int(killed) / int(mutants) if mutants else 0.0
+
+    return {
+        **{key: again[key] for key in ("project", "test", "class")},
+        **{f"{key}_first": pairs[key][0] for key in ("mutants", "killed")},
+        **{f"{key}_again": pairs[key][1] for key in ("mutants", "killed")},
+        "timed_out_again": again["timed_out"],
+        "score_change": round(score(1) - score(0), 1),
+        "changed": " ".join(key for key, (old, new) in pairs.items() if old != new),
+        "problem_again": again["problem"],
+    }
+
+
 def measure_and_write(
     measure_one: Callable[[dict], dict], tests: list[dict], jobs: int, output: Path
 ) -> list[dict]:
@@ -555,10 +591,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--what",
-        choices=["generated", "human", "classes"],
+        choices=["generated", "human", "classes", "stability"],
         default="generated",
-        help="Saved tests, the project's own tests (needs classes.csv), or class sizes.",
+        help="Saved tests, the project's own tests (needs classes.csv), class sizes, or a "
+        "second run of a random sample of human.csv.",
     )
+    parser.add_argument("--sample", type=int, default=30, help="Classes in the stability check.")
+    parser.add_argument(
+        "--busy", type=Path, help="Classes to add to the check, one full name per line."
+    )
+    parser.add_argument("--seed", type=int, default=48, help="Seed of that sample.")
     args = parser.parse_args(argv)
 
     workdir = args.workdir.resolve()
@@ -585,6 +627,33 @@ def main(argv: list[str] | None = None) -> int:
             args.jobs,
             args.output / "human.csv",
         )
+        return 0
+
+    if args.what == "stability":
+        with (args.output / "human.csv").open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        extra = set(args.busy.read_text(encoding="utf-8").split()) if args.busy else set()
+        groups = stability_groups(rows, args.sample, args.seed, extra)
+        tests = {row["class"]: row for group in groups.values() for row in group}
+        partial = args.output / "human.stability.partial.jsonl"
+        again = run_all(
+            lambda r: measure_human(r, workdir, tools, True),
+            list(tests.values()),
+            args.jobs,
+            partial,
+        )
+        compared = {row["class"]: compare_runs(tests[row["class"]], row) for row in again}
+        result = [
+            {"group": name, **compared[row["class"]]} for name in groups for row in groups[name]
+        ]
+        write_csv(args.output / "human.stability.csv", result)
+        partial.unlink()
+        for name in groups:
+            changes = [row["score_change"] for row in result if row["group"] == name]
+            if changes:
+                mean = sum(changes) / len(changes)
+                moved = sum(change != 0 for change in changes)
+                print(f"{name}: {len(changes)} classes, {moved} changed, mean {mean:+.2f} points")
         return 0
 
     compiled = [row for row in saved if row["status"] == "ok"]

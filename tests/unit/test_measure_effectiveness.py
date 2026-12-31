@@ -55,7 +55,7 @@ def test_mutation_score_counts_detected_mutants(tmp_path):
     states = ["KILLED", "TIMED_OUT", "SURVIVED", "NO_COVERAGE"]
     body = "".join(f'<mutation status="{state}"/>' for state in states)
     report = write(tmp_path / "mutations.xml", f"<mutations>{body}</mutations>")
-    assert effectiveness.mutation_score(report) == (4, 2)
+    assert effectiveness.mutation_score(report) == (4, 2, 1)
 
 
 def test_junit_launcher_matches_the_first_engine(tmp_path):
@@ -172,6 +172,18 @@ def test_run_all_continues_a_stopped_run(tmp_path):
     assert calls == ["A", "B", "B"]
 
 
+def test_no_mutants_is_not_reported_as_a_failure(tmp_path, monkeypatch):
+    for output, problem in [
+        ("PitHelpError: No mutations found. This probably means", "no_mutants"),
+        ("OutOfMemoryError", "no_mutation_report"),
+    ]:
+        monkeypatch.setattr(effectiveness, "_run", lambda *args, text=output: text)
+        monkeypatch.setattr(effectiveness, "_pit", lambda *args: [])
+        record = {"problem": ""}
+        effectiveness._mutate(record, "a.Foo", "a.FooTest", tmp_path, tmp_path, "", {}, 1)
+        assert record == {"problem": problem}
+
+
 def test_an_empty_mutation_report_is_a_problem_and_not_a_crash(tmp_path, monkeypatch):
     write(tmp_path / "pit" / "mutations.xml", "")
     monkeypatch.setattr(effectiveness, "_run", lambda *args: "")
@@ -197,7 +209,7 @@ def test_service_sources_are_the_listed_classes_of_the_project(tmp_path):
 
 def test_settle_repeats_only_the_rows_that_differ_and_records_every_value(tmp_path):
     published = write(tmp_path / "old.csv", "project,test,killed,problem\np,A,6,\np,B,3,\n")
-    rows = [case("A") | {"killed": 7, "problem": ""}, case("B") | {"killed": 3, "problem": ""}]
+    rows = [case("A") | {"killed": 7, "problem": "x"}, case("B") | {"killed": 3, "problem": ""}]
     results = iter([6, 6, 7, 6, 6])
     calls = []
 
@@ -225,3 +237,22 @@ def test_settle_repeats_only_the_rows_that_differ_and_records_every_value(tmp_pa
 def test_settle_has_nothing_to_compare_without_a_published_file(tmp_path):
     rows = [case("A") | {"problem": ""}]
     assert effectiveness.settle(None, [case("A")], rows, tmp_path / "none.csv") == (rows, [])
+
+
+def test_stability_groups_are_fixed_by_the_seed_and_need_mutants():
+    rows = [case(str(n)) | {"mutants": "4", "timed_out": "0"} for n in range(9)]
+    rows[8]["timed_out"] = "1"
+    rows.append(case("none") | {"mutants": "", "timed_out": ""})
+    groups = effectiveness.stability_groups(rows, 3, 1, {"2", "none"})
+    assert groups == effectiveness.stability_groups(rows, 3, 1, {"2", "none"})
+    assert len(groups["random"]) == 3
+    assert (groups["busy"], groups["timed_out"]) == ([rows[2]], [rows[8]])
+    assert rows[9] not in effectiveness.stability_groups(rows, 99, 1, set())["random"]
+
+
+def test_compare_runs_puts_both_scores_side_by_side():
+    first = case("A") | {"line_pct": "50.0", "mutants": "4", "killed": "2"}
+    again = case("A") | {"line_pct": 50.0, "mutants": 4, "killed": 1, "timed_out": 1, "problem": ""}
+    row = effectiveness.compare_runs(first, again)
+    assert (row["killed_first"], row["killed_again"]) == ("2", "1")
+    assert (row["score_change"], row["changed"]) == (-25.0, "killed")

@@ -43,7 +43,7 @@ commons-cli has no compiling test.
 
 The column names match, but **do not compare the values as they are**:
 
-- Table IV averages over its full set, with build failures counted as 0. The tables here leave out unparsed files and give compiling tests their own row.
+- The paper contradicts itself on failed builds. The note of Table IV says that they count as 0, but Section V-A says that they are left out. The numbers fit Section V-A: Llama 3.1 70B with a few-shot prompt has 7.1% build success (Table V) and 85.6% line coverage (Table IV), which is impossible if failed builds count as 0. The tables here leave out unparsed files and give compiling tests their own row.
 - The paper does not give the detector version or say how it handled JUnit 5. 41% of its projects use JUnit 5.
 - The projects, models and prompts differ.
 
