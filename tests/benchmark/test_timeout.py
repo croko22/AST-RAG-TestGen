@@ -32,6 +32,8 @@ class FakeProvider:
         self.reply = "class PriceServiceTest {}"
         self.delay = 0.0
         self.status = 200
+        self.finish_reason = "stop"
+        self.extra = {}
         self.requests = 0
         provider = self
 
@@ -41,9 +43,8 @@ class FakeProvider:
                 provider.requests += 1
                 time.sleep(provider.delay)
                 message = {"role": "assistant", "content": provider.reply}
-                body = json.dumps(
-                    {"choices": [{"index": 0, "finish_reason": "stop", "message": message}]}
-                ).encode()
+                choice = {"index": 0, "finish_reason": provider.finish_reason, "message": message}
+                body = json.dumps({"choices": [choice], **provider.extra}).encode()
                 try:
                     self.send_response(provider.status)
                     self.send_header("Content-Type", "application/json")

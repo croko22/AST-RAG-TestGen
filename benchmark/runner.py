@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from benchmark.records import (
+    RecordingClient,
+    archive_result,
+    load_calls,
+    read_result,
+    write_atomic,
+)
 from benchmark.schemas import EvaluationConfig
 from benchmark.types import EvalMetrics, RunPlan, RunResult
 from postproc._runner import record_timeouts
@@ -17,6 +26,16 @@ _CLIENT_TIMEOUTS = {"APITimeoutError", "TimeoutException"}
 
 class ModelTimeoutError(Exception):
     """Raised when the model request exceeds its timeout."""
+
+
+# A result saved with another value for one of these is not the run that is planned.
+_IGNORED_IN_RESUME = {"retry_count"}  # It does not change a finished run.
+# Saved calls this run already consumed. See RecordingClient.
+_USED_CALLS: ContextVar[set[int] | None] = ContextVar("used_calls", default=None)
+
+
+class ResumeMismatchError(Exception):
+    """Raised before any call when saved results belong to another configuration."""
 
 
 class RunExecutionError(Exception):
@@ -37,7 +56,7 @@ def _create_run_workspace(base_output_dir: Path, run_id: str) -> Path:
 
 def _write_run_result(run_dir: Path, result: RunResult) -> None:
     result_path = run_dir / "result.json"
-    result_path.write_text(json.dumps(result.to_dict(), indent=2), encoding="utf-8")
+    write_atomic(result_path, json.dumps(result.to_dict(), indent=2))
 
 
 def _execute_generation(
@@ -56,6 +75,8 @@ def _execute_generation(
 
     start_time = time.monotonic()
 
+    used = _USED_CALLS.get()
+    client = RecordingClient(_model_client(plan), Path(output_dir), set() if used is None else used)
     result = generate_test_for_file(
         java_file_path=full_java_path,
         java_project_path=project_path,
@@ -65,11 +86,15 @@ def _execute_generation(
         llm_model=plan.model,
         feedback_context=feedback_context,
         context=plan.context,
-        llm_client=_model_client(plan),
+        llm_client=client,
     )
 
     end_time = time.monotonic()
     latency_ms = int((end_time - start_time) * 1000)
+    # A saved reply took its time in an earlier invocation.
+    latency_ms += client.replayed_ms
+    if client.replayed_ms:
+        result.timings["llm_ms"] = client.replayed_ms
 
     return str(result.output_path), latency_ms, result
 
@@ -252,6 +277,35 @@ def _execute_with_repair(
     return best_metrics, best_generation.output_path, total_latency_ms
 
 
+def _config_snapshot(
+    plan: RunPlan, eval_config: EvaluationConfig | None, pipelines: dict[str, Any]
+) -> dict[str, Any]:
+    """Everything that decides the outcome of a run, saved with it and compared on resume."""
+    from benchmark.dry_run import prompt_messages
+    from benchmark.planner import get_run_config_snapshot
+    from llm.client_new import LLMConfig
+    from orchestration.generator import DEFAULT_LLM_MAX_TOKENS, DEFAULT_LLM_TEMPERATURE
+
+    try:
+        source = (Path(plan.project_root) / plan.java_file).read_bytes()
+        source_sha256 = hashlib.sha256(source).hexdigest()
+        messages = "\0".join(prompt_messages(plan, pipelines))
+        prompt_sha256 = hashlib.sha256(messages.encode()).hexdigest()
+    except Exception:  # The run itself reports why it cannot be built.
+        source_sha256 = prompt_sha256 = None
+    hosts = None
+    if plan.provider == "openrouter":
+        hosts = LLMConfig(provider=plan.provider, model=plan.model).provider_order
+    return get_run_config_snapshot(plan) | {
+        "temperature": DEFAULT_LLM_TEMPERATURE,
+        "max_tokens": DEFAULT_LLM_MAX_TOKENS,
+        "provider_order": hosts,
+        "source_sha256": source_sha256,
+        "prompt_sha256": prompt_sha256,
+        "evaluation": eval_config.model_dump(mode="json") if eval_config else None,
+    }
+
+
 def execute_run(
     plan: RunPlan,
     base_output_dir: Path | str,
@@ -280,7 +334,10 @@ def execute_run(
     base_dir = Path(base_output_dir)
     run_dir = _create_run_workspace(base_dir, plan.run_id)
 
-    config_snapshot = get_run_config_snapshot(plan)
+    if dry_run:
+        config_snapshot = get_run_config_snapshot(plan)
+    else:
+        config_snapshot = _config_snapshot(plan, eval_config, {})
 
     if dry_run:
         return RunResult(
@@ -297,6 +354,7 @@ def execute_run(
         )
 
     max_attempts = 1 + max(0, getattr(plan, "repair_attempts", 0))
+    _USED_CALLS.set(set())
 
     try:
         metrics, output_path, latency_ms = _execute_with_repair(
@@ -343,6 +401,7 @@ def execute_run(
         dataset_id=plan.dataset_id,
         trial=plan.trial,
         config_snapshot=config_snapshot,
+        calls=load_calls(run_dir),
     )
 
     _write_run_result(run_dir, result)
@@ -373,9 +432,44 @@ def _environment_failure(plan: RunPlan, base_output_dir: Path, message: str) -> 
         dataset_id=plan.dataset_id,
         trial=plan.trial,
         config_snapshot=get_run_config_snapshot(plan),
+        calls=load_calls(run_dir),
     )
     _write_run_result(run_dir, result)
     return result
+
+
+def _finished_runs(
+    plans: list[RunPlan], base_output_dir: Path, eval_config: EvaluationConfig | None
+) -> dict[str, RunResult]:
+    """Load the runs that need no repeating: all except missing and infrastructure ones.
+
+    Raises:
+        ResumeMismatchError: If one of them was made with another configuration.
+    """
+    finished: dict[str, RunResult] = {}
+    mismatches: list[str] = []
+    pipelines: dict[str, Any] = {}
+    for plan in plans:
+        saved = read_result(base_output_dir / plan.run_id)
+        if saved is None or saved.metrics.failure_type == "environment_failure":
+            continue
+        planned = json.loads(json.dumps(_config_snapshot(plan, eval_config, pipelines)))
+        different = sorted(
+            key
+            for key in (planned.keys() | saved.config_snapshot.keys()) - _IGNORED_IN_RESUME
+            if planned.get(key) != saved.config_snapshot.get(key)
+        )
+        if different:
+            mismatches.append(f"  {plan.run_id} ({plan.dataset_id}): {', '.join(different)}")
+        saved.reused = True
+        finished[plan.run_id] = saved
+    if mismatches:
+        raise ResumeMismatchError(
+            f"{base_output_dir} has results made with another configuration:\n"
+            + "\n".join(mismatches)
+            + "\nUse another --output folder, or restore the configuration. Nothing was changed."
+        )
+    return finished
 
 
 def execute_runs(
@@ -390,6 +484,9 @@ def execute_runs(
     Failed runs do not abort the full benchmark - each failure is captured
     in the result with appropriate status.
 
+    Running again into the same folder resumes: finished runs are loaded, and only
+    missing ones and ``environment_failure`` ones run again.
+
     Each project module is checked once before any LLM call. If it cannot run a
     trivial test, its runs are recorded as ``environment_failure``.
 
@@ -400,14 +497,23 @@ def execute_runs(
 
     Returns:
         List of RunResult in same order as input plans
+
+    Raises:
+        ResumeMismatchError: Before any call, if a saved result does not match the plan.
     """
     from benchmark.isolation import check_baseline, locate_target
 
     results: list[RunResult] = []
     baselines: dict[tuple[str, str], str | None] = {}
+    finished = {} if dry_run else _finished_runs(plans, Path(base_output_dir), eval_config)
 
     for plan in plans:
+        if plan.run_id in finished:
+            results.append(finished[plan.run_id])
+            continue
         try:
+            if not dry_run:
+                archive_result(Path(base_output_dir) / plan.run_id)
             if eval_config is not None and not dry_run:
                 key = (plan.project_root, locate_target(plan.java_file).module)
                 if key not in baselines:

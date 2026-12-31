@@ -67,5 +67,6 @@ class GeminiAdapter(BaseLLMAdapter):
                 top_p=self.config.top_p,
             ),
         )
+        self.last_response = response
 
         return response.text or ""

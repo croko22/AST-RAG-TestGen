@@ -66,6 +66,7 @@ class NVIDIAAdapter(BaseLLMAdapter):
             temperature=self.config.temperature,
             top_p=self.config.top_p,
         )
+        self.last_response = response
 
         content = response.choices[0].message.content
         if content is None:
