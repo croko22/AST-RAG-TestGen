@@ -59,11 +59,15 @@ class BaseLLMAdapter(ABC):
 
         Args:
             code_under_test: The Java code to generate tests for.
-            dependency_context: Context about dependencies.
+            dependency_context: Public methods and dependencies, with their headings.
+                Text without a heading is announced as dependency context.
 
         Returns:
             User prompt string.
         """
+        if dependency_context and not dependency_context.startswith("## "):
+            dependency_context = f"## Dependency Context\n{dependency_context}"
+        context_section = f"{dependency_context}\n\n" if dependency_context else ""
         return f"""Generate comprehensive unit tests for the following Java class:
 
 ## Code Under Test
@@ -71,10 +75,7 @@ class BaseLLMAdapter(ABC):
 {code_under_test}
 ```
 
-## Dependency Context
-{dependency_context}
-
-Generate a complete test class with proper imports, setup, and test methods."""
+{context_section}Generate a complete test class with proper imports, setup, and test methods."""
 
     def _build_few_shot_examples(self) -> str:
         """Build few-shot examples demonstrating the expected test style.
@@ -134,7 +135,7 @@ Follow these rules:
 1. Use JUnit 5 framework (org.junit.jupiter.*)
 2. Include necessary imports:
    - JUnit 5: import org.junit.jupiter.api.*; import static org.junit.jupiter.api.Assertions.*;
-3. CRITICAL: For classes from the project under test, ALWAYS use fully qualified names (e.g., org.ice4j.message.Request) OR include proper import statements. Never use simple class names without imports.
+3. CRITICAL: For classes from the project under test, ALWAYS use fully qualified names (e.g., org.acme.billing.InvoiceRequest) OR include proper import statements. Never use simple class names without imports.
 4. Create test methods for all public methods
 5. Use @Test, @BeforeEach, @AfterEach annotations
 6. Use Mockito for mocking dependencies: @ExtendWith(MockitoExtension.class), @Mock, @InjectMocks

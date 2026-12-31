@@ -106,7 +106,8 @@ public class Store<K> extends Base<K> implements AutoCloseable {
 
 ### 5. List the Public Methods Under Test
 
-The context starts with the public methods of the class under test. Methods of nested types follow a
+The context starts with the public methods of the class under test, under their own heading.
+"Dependency Context" follows only when there are declarations from other project files. Methods of nested types follow a
 `// Outer.Nested` line.
 
 ## Design Choice: Signatures vs Full Code
