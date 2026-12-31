@@ -7,7 +7,7 @@ Research for [#52](https://github.com/croko22/AST-RAG-TestGen/issues/52). Checke
 **Cite PANTA's published Llama 3.3 70B results on the same 130 classes. Do not run PANTA for now.**
 
 - Run only our context arms on those classes, with Llama 3.3 70B. The class list and per-class line and branch coverage are public ([class list][list], [results][cov]).
-- It needs 260 model calls for two arms and one repeat. Running PANTA again took about 4,700 to 5,500 calls (measured here from their reports).
+- It needs 260 model calls for two arms and one repeat. The authors' PANTA run took about 4,700 to 5,500 calls (measured here from their reports).
 - Report PANTA's numbers in their own column, as reported by the authors. They are context, not a head-to-head comparison. Do not claim that we beat or lose to PANTA.
 - If the paper must claim that, or a reviewer asks, run PANTA with our model and our scoring. That is the more credible comparison and it costs much more.
 - Do not install Defects4J or WSL. PANTA's repository already holds the 14 projects with their tests removed ([repository][repo]).
@@ -45,7 +45,7 @@ Cli-40f (2 classes), Codec-18f (7), Collections-28f (5), Compress-47f (9), Csv-1
 All 14 took about 24 minutes of build time.
 
 - JDK 17 causes all three failures. A portable JDK 11, the version IntTestGen used, should fix them (not tried).
-- Still to set up for our arms: our prompt asks for JUnit 5, but these projects use [JUnit 3 and 4](https://github.com/PANTA-TestAutomation/Panta/blob/main/evaluation/data/d4j-fixed-version.csv). Change the prompt or add JUnit 5 to each build. Coverage and PIT also need wiring.
+- Still to set up for our arms: our prompt asks for JUnit 5 and these projects use [JUnit 3 and 4](https://github.com/PANTA-TestAutomation/Panta/blob/main/evaluation/data/d4j-fixed-version.csv). Our [compile](../benchmarks/compile-rate/README.md) and [effectiveness](../benchmarks/effectiveness/README.md) scripts already compile each test with JUnit 5 outside the project build, and measure coverage with JaCoCo and mutation with PIT. They need these 14 projects added (not tried).
 - Our parser failed on `EntityArrays.java` in Lang-4f, which is not UTF-8 (measured here).
 
 ## Calls and tokens
@@ -88,7 +88,7 @@ What differs, so these must not be mixed:
 | Iterations | up to the class's highest complexity; stops after 3 without gain | 30; stops after 4 | 1 |
 | Repairs per iteration | 3 | 5 | 0 |
 | Average | over 130 classes | over 14 projects (measured here: it matches their table) | to decide |
-| Failing tests | dropped one by one | same for PANTA | one error fails the file |
+| Tests that fail | dropped one by one | same for PANTA | a compile error fails the file; failing methods count for coverage, not for mutation |
 
 - The average matters: PANTA's own Llama data gives 70.18 / 60.83 over classes and 71.75 / 61.34 over projects (measured here from [their results][cov]). Use the class average.
 - PANTA publishes mutation per project, not per class.
@@ -105,7 +105,7 @@ Only three of the 14 overlap with [summary.csv](../benchmarks/compile-rate/summa
 | commons-collections4 | 4.5.0 | 4.2-SNAPSHOT | No |
 | jsoup | 1.22.2-SNAPSHOT | 1.12.2-SNAPSHOT | No |
 
-We have tests for classes with 14 of the 15 names, but they say nothing about PANTA: the versions differ, the test framework differs, and we measured compilation, not coverage.
+We have tests for classes with 14 of the 15 names, but their [compile rate](../benchmarks/compile-rate/README.md) and [coverage](../benchmarks/effectiveness/README.md) say nothing about PANTA: the versions and test framework differ, and our coverage counts only files that compile, from one attempt without repair.
 
 ## Other related work
 
