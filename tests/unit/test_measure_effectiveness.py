@@ -193,3 +193,35 @@ def test_service_sources_are_the_listed_classes_of_the_project(tmp_path):
     write(tmp_path / "resources/META-INF/services/x.Listener", "# ours\na.Listener\nlib.Other\n")
     assert effectiveness.service_sources(tmp_path) == [listener]
     assert effectiveness.service_sources(tmp_path / "java") == []
+
+
+def test_settle_repeats_only_the_rows_that_differ_and_records_every_value(tmp_path):
+    published = write(tmp_path / "old.csv", "project,test,killed,problem\np,A,6,\np,B,3,\n")
+    rows = [case("A") | {"killed": 7, "problem": ""}, case("B") | {"killed": 3, "problem": ""}]
+    results = iter([6, 6, 7, 6, 6])
+    calls = []
+
+    def measure_one(test):
+        calls.append(test["test"])
+        return test | {"killed": next(results), "problem": ""}
+
+    settled, log = effectiveness.settle(measure_one, [case("A"), case("B")], rows, published)
+
+    assert calls == ["A"] * 5
+    assert [row["killed"] for row in settled] == [6, 3]
+    assert log == [
+        {
+            "project": "p",
+            "test": "A",
+            "column": "killed",
+            "published_before": "6",
+            "this_run": "7",
+            "repeats_alone": "6 6 7 6 6",
+            "kept": "6",
+        }
+    ]
+
+
+def test_settle_has_nothing_to_compare_without_a_published_file(tmp_path):
+    rows = [case("A") | {"problem": ""}]
+    assert effectiveness.settle(None, [case("A")], rows, tmp_path / "none.csv") == (rows, [])

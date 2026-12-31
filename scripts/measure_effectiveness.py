@@ -12,6 +12,8 @@ projects that it clones and builds.
 ``--what classes`` counts what each class has to cover, without running its tests.
 
 Results are saved one by one. Run the same command again to continue a stopped run.
+A row that differs from the published file is repeated alone five times. The most common
+result is kept, and ``*.repeats.csv`` lists every value.
 """
 
 from __future__ import annotations
@@ -58,6 +60,8 @@ MUTATION_TIMEOUT = 150
 # Human tests are larger: some inherit hundreds of methods from a base class.
 HUMAN_RUN_TIMEOUT = 180
 HUMAN_MUTATION_TIMEOUT = 900
+# How often to repeat a row that differs from the published value.
+REPEATS = 5
 METRICS = ("line_pct", "branch_pct", "method_pct")
 KILLED = {"KILLED", "TIMED_OUT", "MEMORY_ERROR", "RUN_ERROR"}
 
@@ -476,6 +480,43 @@ def run_all(
     return [done[test["project"], test["test"]] for test in tests]
 
 
+def settle(
+    measure_one: Callable[[dict], dict], tests: list[dict], rows: list[dict], published: Path
+) -> tuple[list[dict], list[dict]]:
+    """Repeat alone every row that differs from the published file.
+
+    The most common of the repeats is kept, whichever value it is. The second result
+    lists each column that differed, with all its values.
+    """
+    if not published.exists():
+        return rows, []
+    with published.open(encoding="utf-8") as handle:
+        before = {(row["project"], row["test"]): row for row in csv.DictReader(handle)}
+    settled, log = [], []
+    for test, row in zip(tests, rows, strict=True):
+        old = before.get((row["project"], row["test"]), {})
+        changed = [key for key in old if key in row and old[key] != str(row[key])]
+        if changed:
+            repeats = [measure_one(test) for _ in range(REPEATS)]
+            texts = [json.dumps(repeat) for repeat in repeats]
+            kept = json.loads(Counter(texts).most_common(1)[0][0])
+            for key in changed:
+                log.append(
+                    {
+                        "project": row["project"],
+                        "test": row["test"],
+                        "column": key,
+                        "published_before": old[key],
+                        "this_run": str(row[key]),
+                        "repeats_alone": " ".join(str(repeat[key]) for repeat in repeats),
+                        "kept": str(kept[key]),
+                    }
+                )
+            row = kept
+        settled.append(row)
+    return settled, log
+
+
 def human_tests(sizes: list[dict], workdir: Path) -> list[dict]:
     """List the classes of the saved tests that also have a human test, once each."""
     found = {}
@@ -486,6 +527,20 @@ def human_tests(sizes: list[dict], workdir: Path) -> list[dict]:
             path = test.relative_to(source).as_posix()
             found[row["project"], row["class"]] = {**row, "test": path}
     return list(found.values())
+
+
+def measure_and_write(
+    measure_one: Callable[[dict], dict], tests: list[dict], jobs: int, output: Path
+) -> list[dict]:
+    """Measure the tests, settle the differences with ``output`` and replace it."""
+    partial = output.with_suffix(".partial.jsonl")
+    rows = run_all(measure_one, tests, jobs, partial)
+    rows, log = settle(measure_one, tests, rows, output)
+    if log:
+        write_csv(output.with_suffix(".repeats.csv"), log)
+    write_csv(output, rows)
+    partial.unlink()
+    return rows
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -524,33 +579,30 @@ def main(argv: list[str] | None = None) -> int:
     if args.what == "human":
         with (args.output / "classes.csv").open(encoding="utf-8") as handle:
             sizes = [r for r in csv.DictReader(handle) if r["project"] in projects]
-        rows = run_all(
+        measure_and_write(
             lambda r: measure_human(r, workdir, tools, not args.no_mutation),
             human_tests(sizes, workdir),
             args.jobs,
-            args.output / "human.partial.jsonl",
+            args.output / "human.csv",
         )
-        write_csv(args.output / "human.csv", rows)
-        (args.output / "human.partial.jsonl").unlink()
         return 0
 
     compiled = [row for row in saved if row["status"] == "ok"]
-    partial = args.output / "per-test.partial.jsonl"
-    rows = run_all(
-        lambda r: measure(r, workdir, tools, not args.no_mutation), compiled, args.jobs, partial
-    )
-    if not rows:
-        partial.unlink()
+    if not compiled:
         print("No saved test of this project compiles.")
         return 0
+    rows = measure_and_write(
+        lambda r: measure(r, workdir, tools, not args.no_mutation),
+        compiled,
+        args.jobs,
+        args.output / "per-test.csv",
+    )
     summary = []
     for project in [*projects, "TOTAL"]:
         chosen = [r for r in rows if project in ("TOTAL", r["project"])]
         count = sum(project in ("TOTAL", r["project"]) for r in saved)
         summary.append({"project": project, **summarize(chosen, count)})
-    write_csv(args.output / "per-test.csv", rows)
     write_csv(args.output / "summary.csv", summary)
-    partial.unlink()
     print(json.dumps(summary[-1]))
     return 0
 
