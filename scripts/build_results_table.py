@@ -87,7 +87,10 @@ def load_run(compile_rate: Path, effectiveness: Path, classes: Path, smells: Pat
 
 
 def load_human(human: Path, class_sizes: list[dict], smells: Path | None) -> list[dict]:
-    """Read the human tests. The sizes of their classes come from the generated runs."""
+    """Read the human tests. The sizes of their classes come from the generated runs.
+
+    A file in which JUnit finds no test, such as an abstract base class, is left out.
+    """
     sizes = {(r["project"], r["class"]): r for r in class_sizes}
     found = read_smells(smells)
     return [
@@ -99,6 +102,7 @@ def load_human(human: Path, class_sizes: list[dict], smells: Path | None) -> lis
             found,
         )
         for row in read_csv(human)
+        if row["tests"] != "0"
     ]
 
 

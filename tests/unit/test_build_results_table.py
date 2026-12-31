@@ -27,9 +27,10 @@ p,r2/BarTest.java,a.Bar,10,0,3,4
 p,r3/ApiTest.java,a.Api,0,0,0,0
 p,r4/LateTest.java,a.Late,10,2,3,4
 """
-HUMAN = """project,test,class,passed,line_pct,branch_pct,method_pct,mutants,killed,problem
-p,h/FooTest.java,a.Foo,9,100.0,100.0,100.0,4,3,
-p,h/BarTest.java,a.Bar,9,60.0,,50.0,4,2,
+HUMAN = """project,test,class,tests,passed,line_pct,branch_pct,method_pct,mutants,killed,problem
+p,h/FooTest.java,a.Foo,9,9,100.0,100.0,100.0,4,3,
+p,h/BarTest.java,a.Bar,9,9,60.0,,50.0,4,2,
+p,h/LateTest.java,a.Late,0,0,0.0,0.0,0.0,,,
 """
 SMELLS = """project,test,status,junit_tests,detected_tests,AR,EA,reason
 p,r1/FooTest.java,measured,3,3,2,,
@@ -86,8 +87,13 @@ def test_strict_scope_covers_every_saved_test(build):
 
 def test_a_class_of_unknown_size_still_counts_as_a_failure(build, tmp_path):
     (tmp_path / "k.csv").write_text(CLASSES.replace("a.Bar,10,0,3,4", ",,,,"), encoding="utf-8")
-    (tmp_path / "h.csv").write_text(HUMAN.rsplit("p,", 1)[0], encoding="utf-8")
+    (tmp_path / "h.csv").write_text(HUMAN.split("p,h/Bar")[0], encoding="utf-8")
     assert value(build()["all_saved", "m1"], "branch") == ("16.7", "3")
+
+
+def test_a_human_file_without_runnable_tests_is_not_a_human_test(build):
+    # LateTest is an abstract base class: JUnit finds nothing to run in it.
+    assert build()["compiled", "human"]["tests"] == "2"
 
 
 def test_human_row_is_compared_on_the_same_classes(build):

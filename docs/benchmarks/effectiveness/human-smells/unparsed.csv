@@ -1,0 +1,20 @@
+project,test,status,reason
+commons-cli,src/test/java/org/apache/commons/cli/PosixParserTest.java,no_tests,the detector found no test method
+commons-cli,src/test/java/org/apache/commons/cli/GnuParserTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bidimap/AbstractOrderedBidiMapDecoratorTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bidimap/DualTreeBidiMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bidimap/DualHashBidiMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bidimap/DualLinkedHashBidiMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bidimap/TreeBidiMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/map/FixedSizeSortedMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/map/FixedSizeMapTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/queue/SynchronizedQueueTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/comparators/ComparableComparatorTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bloomfilter/ArrayCountingBloomFilterTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/collection/SynchronizedCollectionTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bag/HashBagTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/bag/SynchronizedBagTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/multiset/SynchronizedMultiSetTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/multiset/HashMultiSetTest.java,no_tests,the detector found no test method
+commons-collections4,src/test/java/org/apache/commons/collections4/set/MapBackedSetTest.java,no_tests,the detector found no test method
+jsoup,src/test/java/org/jsoup/helper/AuthenticationHandlerTest.java,no_tests,the detector found no test method
