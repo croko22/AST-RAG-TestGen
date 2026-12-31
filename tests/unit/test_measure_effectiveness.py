@@ -132,17 +132,53 @@ def test_count_mutants_adds_nested_classes_to_their_outer_class(tmp_path):
     assert effectiveness.count_mutants(report) == {"a.Foo": 2, "a.FooBar": 1}
 
 
-def test_run_all_repeats_a_timeout_alone_and_keeps_the_order():
+def case(name: str) -> dict:
+    return {"project": "p", "test": name, "class": name}
+
+
+@pytest.mark.parametrize("problem", ["run_timeout", "broken_mutation_report"])
+def test_run_all_repeats_an_inconclusive_test_alone_and_keeps_the_order(tmp_path, problem):
     calls = []
 
     def measure_one(test):
-        calls.append(test["class"])
-        late = test["class"] == "B" and calls.count("B") == 1
-        return test | {"problem": "run_timeout" if late else ""}
+        calls.append(test["test"])
+        return test | {"problem": problem if calls.count("B") == 1 and calls[-1] == "B" else ""}
 
-    rows = effectiveness.run_all(measure_one, [{"class": name} for name in "ABC"], jobs=1)
+    tests = [case(name) for name in "ABC"]
+    rows = effectiveness.run_all(measure_one, tests, 1, tmp_path / "p.jsonl")
     assert calls == ["A", "B", "C", "B"]
-    assert [(row["class"], row["problem"]) for row in rows] == [("A", ""), ("B", ""), ("C", "")]
+    assert [(row["test"], row["problem"]) for row in rows] == [("A", ""), ("B", ""), ("C", "")]
+
+
+def test_run_all_continues_a_stopped_run(tmp_path):
+    calls = []
+
+    def measure_one(test):
+        if test["test"] == "B" and "B" not in calls:
+            calls.append("B")
+            raise RuntimeError("stopped")
+        calls.append(test["test"])
+        return test | {"problem": ""}
+
+    partial, tests = tmp_path / "p.jsonl", [case(name) for name in "AB"]
+    with pytest.raises(RuntimeError, match="stopped"):
+        effectiveness.run_all(measure_one, tests, 1, partial)
+    with partial.open("a", encoding="utf-8") as handle:
+        handle.write('{"project": "p", "te')
+    rows = effectiveness.run_all(measure_one, tests, 1, partial)
+    assert calls == ["A", "B", "B"]
+    assert [row["test"] for row in rows] == ["A", "B"]
+    assert effectiveness.run_all(measure_one, tests, 1, partial) == rows
+    assert calls == ["A", "B", "B"]
+
+
+def test_an_empty_mutation_report_is_a_problem_and_not_a_crash(tmp_path, monkeypatch):
+    write(tmp_path / "pit" / "mutations.xml", "")
+    monkeypatch.setattr(effectiveness, "_run", lambda *args: "")
+    monkeypatch.setattr(effectiveness, "_pit", lambda *args: [])
+    record = {"problem": ""}
+    effectiveness._mutate(record, "a.Foo", "a.FooTest", tmp_path, tmp_path, "", {}, 1)
+    assert record == {"problem": "broken_mutation_report"}
 
 
 def test_package_globs_go_down_to_the_first_package_with_classes(tmp_path):

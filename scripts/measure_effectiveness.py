@@ -10,11 +10,14 @@ projects that it clones and builds.
 
 ``--what human`` measures the project's own test of the same classes instead, and
 ``--what classes`` counts what each class has to cover, without running its tests.
+
+Results are saved one by one. Run the same command again to continue a stopped run.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import os
@@ -27,7 +30,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -301,10 +304,14 @@ def _mutate(
 ) -> None:
     _run(_pit(f"{target},{target}$*", test, run, classpath, tools), cwd, timeout)
     report = run / "pit" / "mutations.xml"
-    if report.exists():
-        record["mutants"], record["killed"] = mutation_score(report)
-    else:
+    if not report.exists():
         record["problem"] = "no_mutation_report"
+        return
+    try:
+        record["mutants"], record["killed"] = mutation_score(report)
+    except ET.ParseError:
+        # PIT stopped while it was writing the report.
+        record["problem"] = "broken_mutation_report"
 
 
 def count_mutants(report: Path) -> Counter:
@@ -425,18 +432,48 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def run_all(measure_one: Callable[[dict], dict], tests: list[dict], jobs: int) -> list[dict]:
-    """Measure the tests in parallel. A test that times out runs again, alone."""
-    rows: list[dict] = []
-    with ThreadPoolExecutor(jobs) as pool:
-        for row in pool.map(measure_one, tests):
-            rows.append(row)
-            print(f"{len(rows)}/{len(tests)} {row['class']} {row['problem']}", file=sys.stderr)
-    for index, row in enumerate(rows):
-        if row["problem"].endswith("_timeout"):
-            rows[index] = measure_one(tests[index])
-            print(f"again {row['class']} {rows[index]['problem']}", file=sys.stderr)
-    return rows
+def _inconclusive(row: dict) -> bool:
+    """Tell whether the machine, not the test, may explain the result."""
+    return row["problem"].endswith("_timeout") or row["problem"] == "broken_mutation_report"
+
+
+def run_all(
+    measure_one: Callable[[dict], dict], tests: list[dict], jobs: int, partial: Path
+) -> list[dict]:
+    """Measure the tests in parallel. An inconclusive test runs again, alone.
+
+    Each result is saved in ``partial`` at once, one JSON object per line. If the run is
+    stopped, the next one reads them and measures only the rest. The caller deletes the
+    file after it writes the final CSV.
+    """
+    done: dict[tuple, dict] = {}
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    if partial.exists():
+        text = partial.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            # A shutdown can cut off the last line.
+            with contextlib.suppress(json.JSONDecodeError):
+                row = json.loads(line)
+                done[row["project"], row["test"]] = row
+        if text and not text.endswith("\n"):
+            partial.write_text(text + "\n", encoding="utf-8")
+    todo = [test for test in tests if (test["project"], test["test"]) not in done]
+
+    with partial.open("a", encoding="utf-8") as handle:
+
+        def save(row: dict, label: str) -> None:
+            done[row["project"], row["test"]] = row
+            handle.write(json.dumps(row) + "\n")
+            handle.flush()
+            print(f"{label} {row['class']} {row['problem']}", file=sys.stderr)
+
+        with ThreadPoolExecutor(jobs) as pool:
+            for future in as_completed([pool.submit(measure_one, test) for test in todo]):
+                save(future.result(), f"{len(done) + 1}/{len(tests)}")
+        for test in tests:
+            if _inconclusive(done[test["project"], test["test"]]):
+                save(measure_one(test), "again")
+    return [done[test["project"], test["test"]] for test in tests]
 
 
 def human_tests(sizes: list[dict], workdir: Path) -> list[dict]:
@@ -491,13 +528,19 @@ def main(argv: list[str] | None = None) -> int:
             lambda r: measure_human(r, workdir, tools, not args.no_mutation),
             human_tests(sizes, workdir),
             args.jobs,
+            args.output / "human.partial.jsonl",
         )
         write_csv(args.output / "human.csv", rows)
+        (args.output / "human.partial.jsonl").unlink()
         return 0
 
     compiled = [row for row in saved if row["status"] == "ok"]
-    rows = run_all(lambda r: measure(r, workdir, tools, not args.no_mutation), compiled, args.jobs)
+    partial = args.output / "per-test.partial.jsonl"
+    rows = run_all(
+        lambda r: measure(r, workdir, tools, not args.no_mutation), compiled, args.jobs, partial
+    )
     if not rows:
+        partial.unlink()
         print("No saved test of this project compiles.")
         return 0
     summary = []
@@ -507,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         summary.append({"project": project, **summarize(chosen, count)})
     write_csv(args.output / "per-test.csv", rows)
     write_csv(args.output / "summary.csv", summary)
+    partial.unlink()
     print(json.dumps(summary[-1]))
     return 0
 
