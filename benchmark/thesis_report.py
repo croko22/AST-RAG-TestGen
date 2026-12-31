@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmark.types import RunResult
+from core.prompt_builder import DEFAULT_CONTEXT
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,6 +56,7 @@ class RunData:
     llm_ms: int = 0
     postproc_ms: int = 0
     compile_errors: list[str] = field(default_factory=list)
+    context: str = DEFAULT_CONTEXT
 
 
 @dataclass
@@ -104,6 +106,7 @@ def load_run_from_dict(d: dict[str, Any]) -> RunData:
         llm_ms=timings.llm_ms,
         postproc_ms=timings.postproc_ms,
         compile_errors=metrics.compile_errors,
+        context=result.context,
     )
 
 
@@ -178,6 +181,14 @@ class AggregatedMetrics:
     @property
     def trivial_count(self) -> int:
         return sum(1 for s in self.quality_scores if s == 0.0)
+
+
+def group_by_context(runs: list[RunData]) -> dict[str, list[RunData]]:
+    """Split the runs by context arm, which must never share a rate."""
+    groups: dict[str, list[RunData]] = {}
+    for run in runs:
+        groups.setdefault(run.context, []).append(run)
+    return groups
 
 
 def aggregate(runs: list[RunData]) -> AggregatedMetrics:
@@ -381,6 +392,38 @@ def render_report(runs: list[RunData]) -> str:
     if not runs:
         return "# Thesis Results Package\n\nNo benchmark data found.\n"
 
+    groups = group_by_context(runs)
+    providers = sorted({(r.provider, r.model) for r in runs})
+    lines = [
+        "# Thesis Results Package",
+        "",
+        f"**Generated:** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"**Provider/Model:** {'; '.join(f'{p}/{m}' for p, m in providers)}",
+        f"**Dataset:** {len({r.dataset_id for r in runs})} projects, {len(runs)} total runs",
+        f"**Context:** {', '.join(groups)}",
+        "",
+    ]
+    if len(groups) == 1:
+        return "\n".join(lines) + "\n" + _render_arm(runs)
+
+    lines += [
+        "| Context | Runs | Compile | Pass | Quality |",
+        "|---------|------|---------|------|---------|",
+    ]
+    for context, arm in groups.items():
+        agg = aggregate(arm)
+        lines.append(
+            f"| {context} | {agg.total_runs} "
+            f"| {agg.compile_count} ({agg.compile_rate:.1%}) "
+            f"| {agg.test_pass_count} ({agg.test_pass_rate:.1%}) | {agg.avg_quality:.3f} |"
+        )
+    for context, arm in groups.items():
+        lines += ["", f"# Context: {context}", "", _render_arm(arm)]
+    return "\n".join(lines)
+
+
+def _render_arm(runs: list[RunData]) -> str:
+    """Render every section for the runs of one context arm."""
     agg = aggregate(runs)
     failures = analyze_failures(runs)
     quality = quality_distribution(runs)
@@ -394,19 +437,8 @@ def render_report(runs: list[RunData]) -> str:
             seen_datasets.add(r.dataset_id)
             per_project.append(r)
 
-    # Unique provider/model info
-    providers = sorted({(r.provider, r.model) for r in runs})
-    provider_str = "; ".join(f"{p}/{m}" for p, m in providers) if providers else "N/A"
-
     lines: list[str] = []
     _w = lines.append
-
-    _w("# Thesis Results Package")
-    _w("")
-    _w(f"**Generated:** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}")
-    _w(f"**Provider/Model:** {provider_str}")
-    _w(f"**Dataset:** {agg.total_projects} projects, {agg.total_runs} total runs")
-    _w("")
 
     # ── 1. Executive Summary ──
     _w("## 1. Executive Summary")
@@ -586,16 +618,18 @@ def generate_thesis_report(
     out.write_text(report, encoding="utf-8")
 
     # Print summary
-    agg = aggregate(runs)
     print()
     print("╭──────────────────────────────────────────────╮")
     print("│  📊 Thesis Results Package v1                │")
     print("│                                              │")
-    print(f"│  Projects    : {agg.total_projects:<5}                      │")
-    print(f"│  Total runs  : {agg.total_runs:<5}                      │")
-    print(f"│  Compile rate: {agg.compile_rate:.1%}                           │")
-    print(f"│  Test pass   : {agg.test_pass_rate:.1%}                           │")
-    print(f"│  Avg quality : {agg.avg_quality:.3f}                        │")
+    for context, arm in group_by_context(runs).items():
+        agg = aggregate(arm)
+        print(f"│  Context     : {context:<5}                      │")
+        print(f"│  Projects    : {agg.total_projects:<5}                      │")
+        print(f"│  Total runs  : {agg.total_runs:<5}                      │")
+        print(f"│  Compile rate: {agg.compile_rate:.1%}                           │")
+        print(f"│  Test pass   : {agg.test_pass_rate:.1%}                           │")
+        print(f"│  Avg quality : {agg.avg_quality:.3f}                        │")
     print("│                                              │")
     print(f"│  Output: {out} │")
     print("╰──────────────────────────────────────────────╯")
