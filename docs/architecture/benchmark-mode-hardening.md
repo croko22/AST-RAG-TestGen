@@ -65,6 +65,38 @@ Limits:
 - It does not cover parsing or dependency resolution.
 - A provider may still charge for a request that the client gave up on.
 
+## Resume
+
+Running the same command into the same `--output` folder continues the benchmark.
+
+- Finished runs are loaded, model failures included. Missing runs and `environment_failure` runs
+  run again. A `result.json` cut off by a crash counts as missing.
+- If a finished run was made with another configuration, the command stops before any call and
+  changes nothing. Compared: model, context, temperature, token limit, seed, timeouts, repair
+  attempts, project path, OpenRouter hosts, evaluation commands, and hashes of the class and of
+  the prompt. `retry_count` is not compared. Results saved before this check existed do not match.
+- A run that will be repeated keeps its old result as `result.previous-<n>.json`.
+- `result.json` and the call files are written to a temporary file and then renamed.
+- A reply already saved for the same request is used again, so a crash during the evaluation or a
+  Maven failure does not pay for a second call.
+
+## Evidence of Each Call
+
+Each model call leaves `reply_<n>.txt`, the raw reply, and `call_<n>.json`. `result.json` lists
+them under `calls`: `input_tokens`, `output_tokens`, `finish_reason`, `model`, `host`,
+`response_id`, the provider's `usage` object, `latency_ms` and `error`.
+
+- A value the provider did not report is `null`. Nothing is estimated. `host` is what OpenRouter
+  returns as `provider`.
+- Retries inside the provider's client (`retry_count`) are one call here.
+- A crash between the provider's reply and the write loses that reply.
+
+## Comparing Context Arms
+
+With two or more arms, the rankings, `thesis_metrics.csv` and the "Paired Comparison" table use
+only the classes where every arm and trial finished without an `environment_failure`. The report
+says how many. The summary statistics still cover all runs. `thesis-report` does not pair.
+
 ## Coverage Fidelity Behavior
 
 When the target is under `src/main/java`, coverage and mutation include only the target class and
