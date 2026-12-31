@@ -76,6 +76,8 @@ All reported by the authors. Line, branch and mutation are percentages.
 | --- | --- | ---: | ---: | ---: |
 | [PANTA](https://arxiv.org/abs/2503.13580), Llama 3.3 70B | PANTA | 70.18 | 60.83 | 43.79 |
 | PANTA, Claude 3.5 Haiku | PANTA | 73.20 | 66.52 | 47.92 |
+| PANTA, Llama 3.3 70B | One prompt, no repair (their "baseline") | 32.69 | 24.87 | not reported |
+| PANTA, Llama 3.3 70B | SymPrompt, reimplemented by them | 43.91 | 38.17 | 31.30 |
 | [IntTestGen](https://arxiv.org/abs/2605.26851), Qwen3-Coder-30B | IntTestGen | 88.82 | 83.74 | 52.00 |
 | IntTestGen, Qwen3-Coder-30B | PANTA | 68.83 | 58.84 | 38.33 |
 | IntTestGen | EvoSuite 1.2.0 | 61.52 | 60.42 | 35.59 |
@@ -90,6 +92,7 @@ What differs, so these must not be mixed:
 | Average | over 130 classes | over 14 projects (measured here: it matches their table) | to decide |
 | Tests that fail | dropped one by one | same for PANTA | a compile error fails the file; failing methods count for coverage, not for mutation |
 
+- The one-prompt row is the closest to our setup: same model, one call per class, no repair. Its prompt still differs from both of ours.
 - The average matters: PANTA's own Llama data gives 70.18 / 60.83 over classes and 71.75 / 61.34 over projects (measured here from [their results][cov]). Use the class average.
 - PANTA publishes mutation per project, not per class.
 - The two papers also disagree on cost. IntTestGen reports 5.74k tokens per method for PANTA; PANTA's Llama reports give about 26.7k (79.3 million over 2,971 methods).
