@@ -21,12 +21,10 @@ Requires git, Maven and a JDK (17 was used for the published numbers).
 from __future__ import annotations
 
 import argparse
-import contextlib
 import csv
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -35,6 +33,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from postproc._runner import run_process_tree
+
 RESULTS_DIR = REPO_ROOT / "results" / "nvidia"
 OUTPUT_DIR = REPO_ROOT / "docs" / "benchmarks" / "compile-rate"
 
@@ -133,35 +136,15 @@ def _summary_row(project: str, attempts: int, counts: Counter) -> dict:
 
 def _run(command: list[str], cwd: Path, timeout: int = BUILD_TIMEOUT) -> None:
     """Run a command and stop it, with its child processes, after ``timeout`` seconds."""
-    process = subprocess.Popen(
-        command,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        start_new_session=True,
-    )
     problem = "failed"
     try:
-        output, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill_group(process)
-        output, _ = process.communicate()
+        result = run_process_tree(command, cwd=cwd, timeout=timeout, stderr=subprocess.STDOUT)
+        returncode, output = result.returncode, result.stdout
+    except subprocess.TimeoutExpired as error:
+        returncode, output = None, error.output
         problem = f"timed out after {timeout} seconds"
-    except BaseException:
-        _kill_group(process)
-        raise
-    if process.returncode != 0:
+    if returncode != 0:
         raise RuntimeError(f"{' '.join(command)} {problem} in {cwd}:\n{output[-2000:]}")
-
-
-def _kill_group(process: subprocess.Popen) -> None:
-    """Kill the command and its children, which could otherwise keep the pipe open."""
-    if hasattr(os, "killpg"):
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-    else:
-        process.kill()
 
 
 def _maven(workdir: Path) -> list[str]:
