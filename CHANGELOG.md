@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only when there are dependency declarations, and the import example no longer names a benchmark
   project. Do not mix new runs with runs that used the older prompt
 - Report each context arm separately in `thesis-report`
+- Add `python -m benchmark.pilot_projects` and `scripts/check_evaluation.py`. The pilot manifests now
+  measure coverage and mutation, checked with one test in each of the six projects
+- Accept `{class}` and `{test}` in `pit_cmd`, so PIT can mutate only the class under test
 - Add the `none` context arm as a plain-prompt baseline. `matrix.contexts` in the manifest selects
   `none` or `ast`; the arm is saved with every result and is never pooled with the other in rankings
 - Make the benchmark dry run write the exact prompts and estimate calls and tokens. It needs no API

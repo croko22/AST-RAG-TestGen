@@ -2,6 +2,8 @@
 
 **Status: ready, not run.** No model was called. The paid run needs an approved model and budget.
 
+**Do not mix new runs with the June 2026 results.** Those used an older prompt, which named an ice4j class and had a "Dependency Context" heading in every request. Both texts have changed, so compare only runs made with the same prompt.
+
 | Arm | Prompt |
 | --- | --- |
 | `none` | The class under test, the list of its own public methods and the task |
@@ -15,7 +17,8 @@
 ```
 
 - Every class runs once per arm. The arms share the model, settings, output fixes and evaluator.
-- A manifest without `contexts` runs `ast`, with the same prompts and run IDs as before.
+- The class's methods are under "Public Methods of the Class Under Test" in both arms. "Dependency Context" appears only when there are declarations from other project files. All adapters share this text.
+- A manifest without `contexts` runs `ast`, with the same run IDs as before. A run ID does not depend on the prompt text, so use a new output folder for new runs.
 - Each arm has its own run ID, so no run overwrites or reuses the output of the other.
 - `context` is saved in every `result.json`, in `results.json` and in the config snapshot. Rankings and `thesis_metrics.csv` have one row per arm.
 - `none` does not accept `repair_attempts`, because compiler errors quote signatures of other classes.
@@ -32,9 +35,9 @@ A pilot with one reply per class and arm, as in the [2027 plan](../../research/p
 
 | Arm | Classes | Calls | Input tokens | Largest input | Output tokens, at most |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `none` | 30 | 30 | 94,495 | 10,649 | 122,880 |
-| `ast` | 30 | 30 | 274,150 | 24,906 | 122,880 |
-| **Total** | **30** | **60** | **368,645** | | **245,760** |
+| `none` | 30 | 30 | 94,690 | 10,655 | 122,880 |
+| `ast` | 30 | 30 | 274,510 | 24,918 | 122,880 |
+| **Total** | **30** | **60** | **369,200** | | **245,760** |
 
 - **Tokens are estimates:** characters divided by 4, because no tokenizer is installed. The limit is 4,096 output tokens per call.
 - **Expected output:** about 69,000 tokens. The 830 test files saved in June average 1,144 tokens by the same rule.
@@ -44,15 +47,16 @@ A pilot with one reply per class and arm, as in the [2027 plan](../../research/p
 Before paying:
 
 1. Run it on Linux. The benchmark timeout does not work on Windows ([#10](https://github.com/croko22/AST-RAG-TestGen/issues/10)), so every run there ends as an error before the call.
-2. Check that the evaluation commands work in the six projects. They come from older manifests and were not tested here.
+2. Prepare the project copies with the command below. The evaluation commands do not work on the original projects.
 3. Choose classes with dependencies. A class without them gets the same prompt in both arms, so the pair measures only chance. That is the case for **all 104 HumanEval-Java classes that MUTGEN used**, and for 3 of the 100 classes of context-before-after. The dry run counts them.
 
 ## Reproduce
 
-It makes no model calls and needs no API key. `/tmp/compile-rate` is the folder that [`measure_compile_rate.py`](../compile-rate/README.md) creates.
+It makes no model calls and needs no API key. `/tmp/compile-rate` is the folder that [`measure_compile_rate.py`](../compile-rate/README.md) creates, and it is only read.
 
 ```bash
 REPO=$PWD
+python -m benchmark.pilot_projects --source /tmp/compile-rate/src --output /tmp/pilot-projects
 cd /tmp
 for project in commons-cli commons-collections4 ice4j jsoup morel rtree; do
   python $REPO/main.py benchmark $REPO/docs/benchmarks/context-arms/manifests/$project.json \
@@ -62,15 +66,45 @@ done
 
 Each run folder gets `system_prompt.txt` and `user_prompt.txt`, the exact messages. `prompts.csv` lists every prompt with its hash and `estimate.json` has the totals. The [`prompts.csv`](prompts.csv) here joins the six projects. On Windows, set `PYTHONUTF8=1`.
 
+## Evaluation commands
+
+`benchmark.pilot_projects` copies the projects, because the original builds cannot evaluate a generated test. It changes only the build and the human test files:
+
+- **Test libraries:** JUnit 5.10.2 and Mockito 5.11.0 in all six, as in the published compile rate. commons-cli and rtree had no JUnit 5, and only ice4j and rtree had Mockito.
+- **PIT:** 1.17.0, limited to the class under test and its generated test. The evaluator fills `{class}` and `{test}` in `pit_cmd`.
+- **JaCoCo:** 0.8.12, or the 0.8.14 that rtree already uses. commons-cli and rtree attach it in their own build, and a second agent breaks the tests. The fixed Surefire options of jsoup now keep the JaCoCo agent.
+- **Human tests:** jsoup's `src/test/java11` and ice4j's test listener registration are removed. The evaluator leaves them in without the classes they need, so every generated test would fail.
+
+Tests compile as Java 17, and the style and licence checks are off.
+
+`scripts/check_evaluation.py` runs the real evaluator with these commands on one passing test per project. All six return every measure:
+
+| Project | Class | Tests passed | Line % | Branch % | Mutants killed | Seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| commons-cli | `OptionGroup` | 5 of 5 | 100.0 | 100.0 | 14 of 14 | 108 |
+| commons-collections4 | `EditScript` | 7 of 7 | 100.0 | 100.0 | 6 of 6 | 109 |
+| ice4j | `NetworkUtils` | 8 of 8 | 90.0 | 90.0 | 11 of 11 | 228 |
+| jsoup | `Tag` | 25 of 25 | 84.3 | 47.7 | 54 of 71 | 99 |
+| morel | `MapEntry` | 11 of 11 | 100.0 | 83.3 | 9 of 12 | 156 |
+| rtree | `LineFloat` | 20 of 20 | 89.8 | 59.1 | 27 of 33 | 62 |
+
+- commons-cli has no saved test that compiles, so [its test](evaluation-check/OptionGroupTest.java) is written by hand. The others are saved June tests.
+- For those five, tests, coverage and mutants equal the results of `measure_effectiveness.py`, which does not use Maven to run them.
+- The times are for one class, on Windows, two projects at a time, with other heavy work on the machine. The full rows are in [`evaluation-check.csv`](evaluation-check.csv).
+
+```bash
+python scripts/check_evaluation.py --workdir /tmp
+```
+
 ## Checks
 
 | Check | Result |
 | --- | --- |
-| Full `ast` prompt on `main` (`b89a2d0`) and on this branch, limit 30 | Equal for 100 of 100 classes |
-| Same, at the default limit of 10 | Equal for 30 of 30 classes |
-| `ast` prompt equals the frozen `after` prompt of context-before-after | 100 of 100 |
-| The `ast` context starts with the full `none` context | 234 of 234 classes |
-| Names of other project types in the text around the class, `none` arm | One: `Request`, see below |
+| `ast` prompt on `main` (`b89a2d0`) and on this branch, without the example name and the two headings, limit 30 | Equal for 100 of 100 classes of context-before-after |
+| Same for the pilot, both arms, against the prompts before this change | Equal for 60 of 60 prompts |
+| "Dependency Context" heading in the pilot prompts | 0 of 30 with `none`, 30 of 30 with `ast` |
+| Benchmark package names in the instructions and examples, all adapters | None |
+| The `ast` context starts with the full `none` context | 30 of 30 pilot classes |
 
 ## Compared with GENvanilla
 
@@ -94,7 +128,6 @@ So `none` has the same role, a plain prompt without extra information, but it is
 
 ## Limits
 
-- **The system prompt names an ice4j class.** Its import rule uses `org.ice4j.message.Request` as the example, and ice4j is a benchmark project. Both arms have it, but for the ice4j classes `none` is not fully free of project information. The example tests also name classes of the mock project (`UsuarioRepository`). Changing them would change the prompt of existing manifests.
-- **Every prompt has a "Dependency Context" heading.** With `none`, only the method list follows it. The heading is in the LLM adapters, and removing it for empty contexts would also change the `none` prompt of context-before-after.
+- The example tests name classes of the mock project (`UsuarioRepository`), which is not in the benchmark.
+- The headings also change the `after` prompt of [context-before-after](../context-before-after/README.md). Its frozen hashes no longer match, so prepare that experiment again before running it.
 - `ast` prompts are longer, so a gain could come from length. The `random` arm of [#14](https://github.com/croko22/AST-RAG-TestGen/issues/14) is needed to tell.
-- `python main.py thesis-report` still pools all runs, so do not use it for a run with two arms.

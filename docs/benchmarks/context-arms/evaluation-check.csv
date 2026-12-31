@@ -1,0 +1,7 @@
+project,class,test,baseline,compiled,tests,passed,line_pct,branch_pct,mutants,killed,mutation_pct,seconds,problem
+commons-cli,org.apache.commons.cli.OptionGroup,docs/benchmarks/context-arms/evaluation-check/OptionGroupTest.java,ok,True,5,5,100.0,100.0,14,14,100.0,108.3,
+commons-collections4,org.apache.commons.collections4.sequence.EditScript,results/nvidia/commons-collections4/run_0068/EditScriptTest.java,ok,True,7,7,100.0,100.0,6,6,100.0,108.9,
+ice4j,org.ice4j.ice.NetworkUtils,results/nvidia/ice4j/run_0105/NetworkUtilsTest.java,ok,True,8,8,90.0,90.0,11,11,100.0,227.6,
+jsoup,org.jsoup.parser.Tag,results/nvidia/jsoup/run_0061/TagTest.java,ok,True,25,25,84.28571428571429,47.72727272727273,71,54,76.05633802816901,98.6,
+morel,net.hydromatic.morel.util.MapEntry,results/nvidia/morel/run_0040/MapEntryTest.java,ok,True,11,11,100.0,83.33333333333334,12,9,75.0,156.3,
+rtree,com.github.davidmoten.rtree.geometry.internal.LineFloat,results/nvidia/rtree/run_0050/LineFloatTest.java,ok,True,20,20,89.79591836734694,59.09090909090909,33,27,81.81818181818183,61.6,

@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "project_root": "compile-rate/src/ice4j",
+  "project_root": "pilot-projects/ice4j",
   "dataset": [
     {
       "id": "ice4j-ComponentSocket",
@@ -39,7 +39,9 @@
     "max_dependencies": 30
   },
   "evaluation": {
-    "compile_cmd": "mvn test-compile -q -Drat.skip=true",
-    "test_cmd": "mvn test -q -Drat.skip=true -Dtest=GeneratedTest"
+    "compile_cmd": "mvn -B -q test-compile -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17",
+    "test_cmd": "mvn -B org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent test -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17 -Dtest=GeneratedTest",
+    "coverage_cmd": "mvn -B -q org.jacoco:jacoco-maven-plugin:0.8.12:report",
+    "pit_cmd": "mvn -B -q org.pitest:pitest-maven:1.17.0:mutationCoverage -Dastrag.class={class} -Dastrag.test={test}"
   }
 }
