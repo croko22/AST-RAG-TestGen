@@ -71,7 +71,10 @@ class EvaluationConfig(StrictModel):
         default="target/site/jacoco/jacoco.xml",
         description="Path to JaCoCo XML report relative to project root",
     )
-    pit_cmd: str | None = None
+    pit_cmd: str | None = Field(
+        default=None,
+        description="PIT command. {class} and {test} become the class under test and its test",
+    )
     pit_path: str | None = Field(
         default="target/pit-reports",
         description="Path to PIT mutation report directory relative to project root",

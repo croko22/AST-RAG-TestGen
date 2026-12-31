@@ -105,6 +105,41 @@ class TestEvaluateRunPitIntegration:
         assert metrics.killed_mutations == 1
         assert metrics.total_mutations == 2
 
+    def test_pit_command_names_the_class_and_the_generated_test(self, tmp_path, monkeypatch):
+        run_dir = _setup_run_dir(tmp_path)
+        commands = []
+
+        def fake_run(cmd, cwd, **kwargs):
+            commands.append(cmd)
+            return CommandResult(True, "", "", 0)
+
+        monkeypatch.setattr("benchmark.evaluator.run_command", fake_run)
+
+        evaluate_run(
+            run_dir,
+            _eval_config(pit_cmd="mvn pit -Dastrag.class={class} -Dastrag.test={test}"),
+            tmp_path / "project",
+            java_file="src/main/java/com/example/Service.java",
+        )
+
+        assert commands[-1] == (
+            "mvn pit -Dastrag.class=com.example.Service -Dastrag.test=com.example.Test"
+        )
+
+    def test_pit_is_skipped_when_its_class_is_unknown(self, tmp_path, monkeypatch):
+        run_dir = _setup_run_dir(tmp_path)
+        commands = []
+
+        def fake_run(cmd, cwd, **kwargs):
+            commands.append(cmd)
+            return CommandResult(True, "", "", 0)
+
+        monkeypatch.setattr("benchmark.evaluator.run_command", fake_run)
+
+        evaluate_run(run_dir, _eval_config(pit_cmd="mvn pit {class}"), tmp_path / "project")
+
+        assert not any("pit" in command for command in commands)
+
     def test_mutation_fields_none_when_pit_disabled(self, tmp_path, monkeypatch):
         run_dir = _setup_run_dir(tmp_path)
         project_root = tmp_path / "project"
