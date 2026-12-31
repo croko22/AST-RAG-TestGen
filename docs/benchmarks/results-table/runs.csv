@@ -1,0 +1,2 @@
+model,prompt,compile_rate,effectiveness,classes,smells
+meta/llama-3.3-70b-instruct,AST context,docs/benchmarks/compile-rate/per-test.csv,docs/benchmarks/effectiveness/per-test.csv,docs/benchmarks/effectiveness/classes.csv,docs/benchmarks/test-smells/per-test.csv
