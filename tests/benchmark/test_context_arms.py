@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from benchmark import runner
 from benchmark.manifest import ManifestValidationError, load_manifest
 from benchmark.planner import plan_runs
 from benchmark.reporter import build_report, export_thesis_metrics_csv
@@ -116,8 +115,6 @@ def test_both_arms_share_everything_except_the_context(project, tmp_path, monkey
 
     monkeypatch.setattr("llm.client_new.LLMClient", FakeClient)
     monkeypatch.setattr("benchmark.evaluator.evaluate_run", fake_evaluation)
-    # The real timeout needs SIGALRM, which Windows does not have.
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
     manifest = _manifest(project, contexts=["none", "ast"])
 
     results = [

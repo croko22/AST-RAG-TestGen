@@ -267,7 +267,7 @@ def _git_is_dirty(repo_root: Path) -> bool | None:
 
 
 def _is_environment_failure(result: RunResult) -> bool:
-    """The project could not run tests, so the run says nothing about the model."""
+    """The infrastructure failed, so the run says nothing about the model."""
     return result.metrics.failure_type == "environment_failure"
 
 
@@ -459,6 +459,7 @@ def _build_markdown_report(
         f"- **Successful:** {stats.get('success_count', 0)} ({stats.get('success_rate', 0):.1%})",
         f"- **Timeouts:** {stats.get('timeout_count', 0)}",
         f"- **Errors:** {stats.get('error_count', 0)}",
+        f"- **Infrastructure Failures:** {stats.get('environment_failure_count', 0)}",
         f"- **Avg Latency:** {stats.get('avg_latency_ms', 0):,}ms",
         f"- **Avg Coverage:** {stats.get('avg_coverage_pct', 0):.1f}%",
         f"- **Avg Branch Coverage:** {stats.get('avg_branch_coverage_pct', 0):.1f}%",
@@ -565,6 +566,8 @@ def _build_rag_comparison_section(results: list[RunResult]) -> list[str]:
     rag_results: list[RunResult] = []
 
     for r in results:
+        if _is_environment_failure(r):
+            continue
         strategy = _get_retrieval_strategy(r)
         if strategy in ("rag", "hybrid"):
             rag_results.append(r)

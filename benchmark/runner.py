@@ -3,22 +3,20 @@
 from __future__ import annotations
 
 import json
-import signal
 import time
 from pathlib import Path
 from typing import Any
 
 from benchmark.schemas import EvaluationConfig
 from benchmark.types import EvalMetrics, RunPlan, RunResult
+from postproc._runner import record_timeouts
+
+# Timeout errors of the OpenAI and Anthropic clients, and of httpx (used by Gemini).
+_CLIENT_TIMEOUTS = {"APITimeoutError", "TimeoutException"}
 
 
-class TimeoutError(Exception):
-    """Raised when a run exceeds its timeout."""
-
-    def __init__(self, seconds: int, run_id: str) -> None:
-        self.seconds = seconds
-        self.run_id = run_id
-        super().__init__(f"Run {run_id} exceeded timeout of {seconds}s")
+class ModelTimeoutError(Exception):
+    """Raised when the model request exceeds its timeout."""
 
 
 class RunExecutionError(Exception):
@@ -67,6 +65,7 @@ def _execute_generation(
         llm_model=plan.model,
         feedback_context=feedback_context,
         context=plan.context,
+        llm_client=_model_client(plan),
     )
 
     end_time = time.monotonic()
@@ -75,34 +74,80 @@ def _execute_generation(
     return str(result.output_path), latency_ms, result
 
 
-def _run_with_timeout(
-    func: callable,
-    timeout_seconds: int,
-    *args: Any,
-    **kwargs: Any,
-) -> Any:
-    """Execute a function with timeout handling."""
+def _model_client(plan: RunPlan) -> Any:
+    """Create the generator's usual client, with the run's request timeout and retries."""
+    from llm.client_new import LLMClient, LLMConfig
+    from orchestration.generator import DEFAULT_LLM_MAX_TOKENS, DEFAULT_LLM_TEMPERATURE
 
-    class TimeoutHandler:
-        def __init__(self, seconds: int) -> None:
-            self.seconds = seconds
-            self.old_handler: signal.Handler | None = None
+    client = LLMClient(
+        LLMConfig(
+            provider=plan.provider,
+            model=plan.model,
+            temperature=DEFAULT_LLM_TEMPERATURE,
+            max_tokens=DEFAULT_LLM_MAX_TOKENS,
+        )
+    )
+    adapter = getattr(client, "adapter", None)  # Fake clients have none.
+    if adapter is not None:
+        _limit_requests(adapter, plan)
+    return client
 
-        def __enter__(self) -> TimeoutHandler:
-            def handler(signum, frame):
-                raise TimeoutError(self.seconds, "unknown")
 
-            self.old_handler = signal.signal(signal.SIGALRM, handler)
-            signal.alarm(self.seconds)
-            return self
+def _limit_requests(adapter: Any, plan: RunPlan) -> None:
+    """Set ``timeout_seconds`` and ``retry_count`` on the provider's own client."""
+    if plan.provider.lower() in ("gemini", "google"):
+        from google import genai
+        from google.genai import types
 
-        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-            signal.alarm(0)
-            if self.old_handler is not None:
-                signal.signal(signal.SIGALRM, self.old_handler)
+        options = types.HttpOptions(
+            timeout=plan.timeout_seconds * 1000,
+            retry_options=types.HttpRetryOptions(attempts=plan.retry_count + 1),
+        )
+        adapter.client = genai.Client(api_key=adapter.config.api_key, http_options=options)
+    else:
+        adapter.client = adapter.client.with_options(
+            timeout=plan.timeout_seconds, max_retries=plan.retry_count
+        )
 
-    with TimeoutHandler(timeout_seconds):
-        return func(*args, **kwargs)
+
+def _is_client_timeout(error: Exception) -> bool:
+    return any(base.__name__ in _CLIENT_TIMEOUTS for base in type(error).__mro__)
+
+
+def _failure_type(error: Exception) -> str:
+    """A reply without Java is the model's failure. Anything else is infrastructure."""
+    from core.java_output import GenerationError
+
+    return "error" if isinstance(error, GenerationError) else "environment_failure"
+
+
+def _evaluate(
+    plan: RunPlan, run_dir: Path, eval_config: EvaluationConfig, generation_result: Any
+) -> EvalMetrics:
+    """Evaluate one attempt and record a command timeout as what it is."""
+    from benchmark.evaluator import evaluate_run
+
+    with record_timeouts() as timeouts:
+        metrics = evaluate_run(
+            run_dir,
+            eval_config,
+            plan.project_root,
+            generation_result=generation_result,
+            java_file=plan.java_file,
+        )
+    if not timeouts:
+        return metrics
+
+    if metrics.failure_type == "compile_failed":
+        # The build stalled before the test ran, so this says nothing about the model.
+        metrics.failure_type = "environment_failure"
+        metrics.compile_errors = []
+        metrics.failure_message = timeouts[0]
+    elif metrics.failure_type == "test_failed":
+        # The same build just worked, so the generated test is what did not finish.
+        metrics.failure_type = "timeout"
+        metrics.failure_message = timeouts[0]
+    return metrics
 
 
 def _attempt_rank(metrics: EvalMetrics) -> tuple[int, int, int, int]:
@@ -158,7 +203,6 @@ def _execute_with_repair(
     Returns:
         Tuple of (best metrics, best output path, total latency across attempts).
     """
-    from benchmark.evaluator import evaluate_run
     from core.java_output import GenerationError
 
     attempts: list[tuple[int, int, Any, EvalMetrics]] = []
@@ -167,39 +211,30 @@ def _execute_with_repair(
 
     for attempt in range(1, max_attempts + 1):
         try:
-            _, latency_ms, generation_result = _run_with_timeout(
-                _execute_generation,
-                plan.timeout_seconds,
-                plan,
-                run_dir,
-                feedback_context,
-            )
-        except TimeoutError:
-            if attempts:
-                break
-            raise
+            _, latency_ms, generation_result = _execute_generation(plan, run_dir, feedback_context)
         except GenerationError:
             # A reply without Java uses up this attempt, not the whole run.
             if attempts or attempt < max_attempts:
                 continue
             raise
+        except Exception as error:
+            if not _is_client_timeout(error):
+                raise
+            if attempts:
+                break
+            raise ModelTimeoutError from error
 
         if eval_config is None:
             metrics = EvalMetrics(compile_pass=True, test_pass=True, failure_type=None)
         else:
-            metrics = evaluate_run(
-                run_dir,
-                eval_config,
-                plan.project_root,
-                generation_result=generation_result,
-                java_file=plan.java_file,
-            )
+            metrics = _evaluate(plan, run_dir, eval_config, generation_result)
 
         metrics.attempt_count = attempt
         metrics.final_status = "success" if metrics.compile_pass else "failed"
         attempts.append((attempt, latency_ms, generation_result, metrics))
 
-        if metrics.compile_pass:
+        # A command timeout would reach the model as repair feedback, so stop here.
+        if metrics.compile_pass or metrics.failure_type == "environment_failure":
             break
 
         signature = _error_signature(metrics)
@@ -228,7 +263,7 @@ def execute_run(
 
     This function:
     1. Creates an isolated run workspace
-    2. Attempts generation with timeout handling
+    2. Attempts generation and evaluation, each with a timeout
     3. Writes incremental result for crash resilience
     4. Returns a RunResult envelope
 
@@ -270,15 +305,18 @@ def execute_run(
             eval_config,
             max_attempts,
         )
-        status = "ok" if metrics.failure_type is None else "failed"
+        status = {None: "ok", "timeout": "timeout", "environment_failure": "error"}.get(
+            metrics.failure_type, "failed"
+        )
 
-    except TimeoutError:
+    except ModelTimeoutError:
+        # The provider did not answer, so this is not a failed generation.
         latency_ms = plan.timeout_seconds * 1000
         metrics = EvalMetrics(
             compile_pass=False,
             test_pass=False,
-            failure_type="timeout",
-            failure_message=f"Run exceeded {plan.timeout_seconds}s timeout",
+            failure_type="environment_failure",
+            failure_message=f"Model request exceeded the {plan.timeout_seconds}s timeout",
         )
         status = "timeout"
         output_path = str(run_dir)
@@ -288,7 +326,7 @@ def execute_run(
         metrics = EvalMetrics(
             compile_pass=False,
             test_pass=False,
-            failure_type="error",
+            failure_type=_failure_type(e),
             failure_message=str(e),
         )
         status = "error"
@@ -398,7 +436,7 @@ def execute_runs(
                     metrics=EvalMetrics(
                         compile_pass=False,
                         test_pass=False,
-                        failure_type="error",
+                        failure_type=_failure_type(e),
                         failure_message=str(e),
                     ),
                     output_path="",
