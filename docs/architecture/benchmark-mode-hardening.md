@@ -39,6 +39,32 @@ A run measures only its generated test.
 
 Limitation: projects that configure a non-standard test source directory are not stripped.
 
+## Timeouts and Infrastructure Failures
+
+No signals are used, so the limits work on Windows and Linux.
+
+| What stops | Limit | Recorded as (`status` / `failure_type`) |
+| --- | --- | --- |
+| The model request | `run.timeout_seconds`, retried `run.retry_count` times | `timeout` / `environment_failure` |
+| `compile_cmd` | 600 s | `error` / `environment_failure` |
+| `test_cmd`, after `compile_cmd` passed | 600 s | `timeout` / `timeout` |
+| `coverage_cmd` or `pit_cmd` | 600 s | The result stays, without that metric |
+
+- A command that times out is stopped with all its child processes: a job object on Windows, a
+  process group on Linux.
+- `environment_failure` runs are left out of `success_rate` and `thesis_metrics.csv`. Provider
+  errors and unexpected exceptions are recorded this way too. A reply without Java and a test that
+  does not finish are failures of the model.
+- With `compile_cmd` passing, a stalled `test_cmd` is blamed on the generated test.
+
+Limits:
+
+- `timeout_seconds` is the client's own request timeout. It limits each wait for the server, not
+  the whole call, so a reply that keeps arriving slowly can take longer. A local server that sent
+  one byte every 0.5 s was not cut off by a 1 s timeout.
+- It does not cover parsing or dependency resolution.
+- A provider may still charge for a request that the client gave up on.
+
 ## Coverage Fidelity Behavior
 
 When the target is under `src/main/java`, coverage and mutation include only the target class and

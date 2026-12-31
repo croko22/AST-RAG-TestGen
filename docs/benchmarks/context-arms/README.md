@@ -43,7 +43,7 @@ A pilot with one reply per class and arm, as in the [2027 plan](../../research/p
 
 Before paying:
 
-1. Run it on Linux. The benchmark timeout does not work on Windows ([#10](https://github.com/croko22/AST-RAG-TestGen/issues/10)), so every run there ends as an error before the call.
+1. Set `timeout_seconds` and `retry_count` if the defaults (300 s, no retry) do not fit the provider. See [timeouts](../../architecture/benchmark-mode-hardening.md#timeouts-and-infrastructure-failures).
 2. Check that the evaluation commands work in the six projects. They come from older manifests and were not tested here.
 3. Choose classes with dependencies. A class without them gets the same prompt in both arms, so the pair measures only chance. That is the case for **all 104 HumanEval-Java classes that MUTGEN used**, and for 3 of the 100 classes of context-before-after. The dry run counts them.
 
