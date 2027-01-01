@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from core.prompt_builder import DEFAULT_CONTEXT, ContextArm
 
 
 class StrictModel(BaseModel):
@@ -32,6 +34,19 @@ class MatrixConfig(StrictModel):
     """Execution matrix configuration."""
 
     providers: list[ProviderEntry] = Field(..., min_length=1)
+    contexts: list[ContextArm] = Field(
+        default_factory=lambda: [DEFAULT_CONTEXT],
+        min_length=1,
+        description="Project context in the prompt. Each class runs once per context",
+    )
+
+    @field_validator("contexts")
+    @classmethod
+    def validate_contexts_unique(cls, contexts: list[ContextArm]) -> list[ContextArm]:
+        """Two equal contexts would give two runs the same ID."""
+        if len(set(contexts)) != len(contexts):
+            raise ValueError("contexts must not repeat")
+        return contexts
 
 
 class RunConfig(StrictModel):
@@ -56,7 +71,10 @@ class EvaluationConfig(StrictModel):
         default="target/site/jacoco/jacoco.xml",
         description="Path to JaCoCo XML report relative to project root",
     )
-    pit_cmd: str | None = None
+    pit_cmd: str | None = Field(
+        default=None,
+        description="PIT command. {class} and {test} become the class under test and its test",
+    )
     pit_path: str | None = Field(
         default="target/pit-reports",
         description="Path to PIT mutation report directory relative to project root",
@@ -107,3 +125,13 @@ class BenchmarkManifest(StrictModel):
     evaluation: EvaluationConfig
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
     toolchain_versions: ToolchainVersions | None = None
+
+    @model_validator(mode="after")
+    def validate_none_context_without_repair(self) -> BenchmarkManifest:
+        """Compiler errors quote signatures of other classes, so repair is project context."""
+        if "none" in self.matrix.contexts and self.run.repair_attempts > 0:
+            raise ValueError(
+                "run.repair_attempts must be 0 with the none context: "
+                "compiler errors quote other project files"
+            )
+        return self

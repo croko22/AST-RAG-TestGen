@@ -1,0 +1,47 @@
+{
+  "manifest_version": 1,
+  "project_root": "pilot-projects/ice4j",
+  "dataset": [
+    {
+      "id": "ice4j-ComponentSocket",
+      "java_file": "src/main/java/org/ice4j/ice/ComponentSocket.java"
+    },
+    {
+      "id": "ice4j-GoogleRelayedCandidateSocket",
+      "java_file": "src/main/java/org/ice4j/socket/GoogleRelayedCandidateSocket.java"
+    },
+    {
+      "id": "ice4j-IceMediaStream",
+      "java_file": "src/main/java/org/ice4j/ice/IceMediaStream.java"
+    },
+    {
+      "id": "ice4j-PeerReflexiveCandidate",
+      "java_file": "src/main/java/org/ice4j/ice/PeerReflexiveCandidate.java"
+    },
+    {
+      "id": "ice4j-StunCandidateHarvester",
+      "java_file": "src/main/java/org/ice4j/ice/harvest/StunCandidateHarvester.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn -B -q test-compile -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17",
+    "test_cmd": "mvn -B org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent test -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17 -Dtest=GeneratedTest",
+    "coverage_cmd": "mvn -B -q org.jacoco:jacoco-maven-plugin:0.8.12:report",
+    "pit_cmd": "mvn -B -q org.pitest:pitest-maven:1.17.0:mutationCoverage -Dastrag.class={class} -Dastrag.test={test}"
+  }
+}

@@ -148,7 +148,7 @@ datasets/reftest-12/
 # Run the full benchmark
 python main.py benchmark datasets/reftest-12/manifest.yaml --output ./results
 
-# Dry run (skip LLM calls, useful for validating the manifest)
+# Dry run: check the manifest, write the prompts and estimate calls and tokens
 python main.py benchmark datasets/reftest-12/manifest.yaml --dry-run
 ```
 

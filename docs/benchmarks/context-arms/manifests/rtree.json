@@ -1,0 +1,47 @@
+{
+  "manifest_version": 1,
+  "project_root": "pilot-projects/rtree",
+  "dataset": [
+    {
+      "id": "rtree-Geometry",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/Geometry.java"
+    },
+    {
+      "id": "rtree-Line",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/Line.java"
+    },
+    {
+      "id": "rtree-LineFloat",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/geometry/internal/LineFloat.java"
+    },
+    {
+      "id": "rtree-SelectorMinimalAreaIncrease",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/SelectorMinimalAreaIncrease.java"
+    },
+    {
+      "id": "rtree-Util",
+      "java_file": "src/main/java/com/github/davidmoten/rtree/internal/Util.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    ],
+    "contexts": [
+      "none",
+      "ast"
+    ]
+  },
+  "run": {
+    "max_dependencies": 30
+  },
+  "evaluation": {
+    "compile_cmd": "mvn -B -q test-compile -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17",
+    "test_cmd": "mvn -B test -Drat.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -Danimal.sniffer.skip=true -Dforbiddenapis.skip=true -Dmaven.compiler.testRelease=17 -Dtest=GeneratedTest",
+    "coverage_cmd": "mvn -B -q org.jacoco:jacoco-maven-plugin:0.8.14:report",
+    "pit_cmd": "mvn -B -q org.pitest:pitest-maven:1.17.0:mutationCoverage -Dastrag.class={class} -Dastrag.test={test}"
+  }
+}

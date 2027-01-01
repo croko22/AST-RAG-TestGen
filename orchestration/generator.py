@@ -16,7 +16,13 @@ from typing import Any, cast
 
 from core.java_output import ensure_package, extract_java_code
 from core.parsing.models import ParsedJavaClass
-from core.prompt_builder import DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_DEPTH, build_prompt
+from core.prompt_builder import (
+    DEFAULT_CONTEXT,
+    DEFAULT_MAX_CONTEXT_TOKENS,
+    DEFAULT_MAX_DEPTH,
+    ContextArm,
+    build_prompt,
+)
 from output import get_output
 from rag.pipeline import RAGConfig, RAGPipeline, RAGResult
 
@@ -35,6 +41,18 @@ class GenerationResult:
     compile_errors: list[str] = field(default_factory=list)
     final_status: str = "unknown"
     output_fixes: list[str] = field(default_factory=list)
+    omitted_dependencies: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class PreparedPrompt:
+    """Everything known before the model is called."""
+
+    parsed_class: ParsedJavaClass
+    code_under_test: str
+    dependency_context: str
+    timings: dict[str, int] = field(default_factory=dict)
+    context_sources: dict[str, Any] = field(default_factory=dict)
     omitted_dependencies: list[str] = field(default_factory=list)
 
 
@@ -77,52 +95,26 @@ class GenerationPipeline:
         feedback_context: str | None = None,
         max_depth: int = DEFAULT_MAX_DEPTH,
         add_missing_package: bool = True,
+        context: ContextArm = DEFAULT_CONTEXT,
     ) -> GenerationResult:
         """Run parse, dependency resolution, prompt assembly and generation."""
         output = get_output() if self._output is None else self._output
-        timings: dict[str, int] = {}
-
-        t0 = time.perf_counter()
-        output.print_info("[1/4] 📄 Parsing Java file...")
-        parsed_class = self._parse(java_file_path)
-        timings["parse_ms"] = _elapsed_ms(t0)
-
-        t0 = time.perf_counter()
-        output.print_info("[2/4] 🔍 Resolving dependencies...")
-        dependencies = self._resolve_dependencies(parsed_class, java_project_path, max_depth)
-        timings["retrieval_ms"] = _elapsed_ms(t0)
-
-        rag_context: str | None = None
-        context_sources: dict[str, Any] = {}
-        if rag_config is not None:
-            t_rag = time.perf_counter()
-            output.print_info("    📦 Running RAG retrieval...")
-            rag_result = self._retrieve_rag(parsed_class, java_project_path, rag_config)
-            rag_context = rag_result.context
-            context_sources = rag_result.sources
-            timings["retrieval_ms"] += _elapsed_ms(t_rag)
-
-        t0 = time.perf_counter()
-        output.print_info("[3/4] 📝 Building prompt...")
-        max_context_tokens = (
-            rag_config.max_context_tokens if rag_config else DEFAULT_MAX_CONTEXT_TOKENS
-        )
-        code_under_test, dependency_context = build_prompt(
-            parsed_class,
-            dependencies,
+        prompt = self.prepare_prompt(
+            java_file_path,
+            java_project_path,
             max_dependencies=max_dependencies,
-            rag_context=rag_context,
-            max_context_tokens=max_context_tokens,
+            rag_config=rag_config,
             feedback_context=feedback_context,
+            max_depth=max_depth,
+            context=context,
         )
-        timings["prompt_ms"] = _elapsed_ms(t0)
-
-        output.print_info(f"    Context length: {len(dependency_context)} chars")
+        parsed_class = prompt.parsed_class
+        timings = prompt.timings
 
         t0 = time.perf_counter()
         output.print_info("[4/4] 🤖 Generating test with LLM...")
         test_code = self._generate_with_llm(
-            code_under_test, dependency_context, llm_provider, llm_model
+            prompt.code_under_test, prompt.dependency_context, llm_provider, llm_model
         )
         timings["llm_ms"] = _elapsed_ms(t0)
         timings["llm_attempt_1_ms"] = timings["llm_ms"]
@@ -147,12 +139,80 @@ class GenerationPipeline:
             test_code=cleaned_code,
             output_path=str(test_file_path),
             timings=timings,
-            retrieval_strategy=rag_config.strategy if rag_config else "ast",
-            context_sources=context_sources,
+            retrieval_strategy=rag_config.strategy if rag_config else context,
+            context_sources=prompt.context_sources,
             attempt_count=1,
             compile_errors=[],
             final_status="success",
             output_fixes=output_fixes,
+            omitted_dependencies=prompt.omitted_dependencies,
+        )
+
+    def prepare_prompt(
+        self,
+        java_file_path: str,
+        java_project_path: str,
+        *,
+        max_dependencies: int = 10,
+        rag_config: RAGConfig | None = None,
+        feedback_context: str | None = None,
+        max_depth: int = DEFAULT_MAX_DEPTH,
+        context: ContextArm = DEFAULT_CONTEXT,
+    ) -> PreparedPrompt:
+        """Run every step before the model call, so a dry run sees the real prompt."""
+        if context == "none" and rag_config is not None:
+            raise ValueError("The none context cannot use retrieval")
+        output = get_output() if self._output is None else self._output
+        timings: dict[str, int] = {}
+
+        t0 = time.perf_counter()
+        output.print_info("[1/4] 📄 Parsing Java file...")
+        parsed_class = self._parse(java_file_path)
+        timings["parse_ms"] = _elapsed_ms(t0)
+
+        t0 = time.perf_counter()
+        output.print_info("[2/4] 🔍 Resolving dependencies...")
+        dependencies = (
+            []
+            if context == "none"
+            else self._resolve_dependencies(parsed_class, java_project_path, max_depth)
+        )
+        timings["retrieval_ms"] = _elapsed_ms(t0)
+
+        rag_context: str | None = None
+        context_sources: dict[str, Any] = {}
+        if rag_config is not None:
+            t_rag = time.perf_counter()
+            output.print_info("    📦 Running RAG retrieval...")
+            rag_result = self._retrieve_rag(parsed_class, java_project_path, rag_config)
+            rag_context = rag_result.context
+            context_sources = rag_result.sources
+            timings["retrieval_ms"] += _elapsed_ms(t_rag)
+
+        t0 = time.perf_counter()
+        output.print_info("[3/4] 📝 Building prompt...")
+        max_context_tokens = (
+            rag_config.max_context_tokens if rag_config else DEFAULT_MAX_CONTEXT_TOKENS
+        )
+        code_under_test, dependency_context = build_prompt(
+            parsed_class,
+            dependencies,
+            max_dependencies=max_dependencies,
+            rag_context=rag_context,
+            max_context_tokens=max_context_tokens,
+            feedback_context=feedback_context,
+            context=context,
+        )
+        timings["prompt_ms"] = _elapsed_ms(t0)
+
+        output.print_info(f"    Context length: {len(dependency_context)} chars")
+
+        return PreparedPrompt(
+            parsed_class=parsed_class,
+            code_under_test=code_under_test,
+            dependency_context=dependency_context,
+            timings=timings,
+            context_sources=context_sources,
             omitted_dependencies=[dep.name for dep in dependencies[max_dependencies:]],
         )
 
@@ -225,6 +285,7 @@ def generate_test_for_file(
     resolver: Any = None,
     llm_client: Any = None,
     rag_pipeline: Any = None,
+    context: ContextArm = DEFAULT_CONTEXT,
 ) -> GenerationResult:
     """Generate a unit test for one Java file.
 
@@ -246,6 +307,8 @@ def generate_test_for_file(
         resolver: Optional object with ``resolve_class_dependencies(parsed, max_depth)``.
         llm_client: Optional object with ``generate_test(code, context)``.
         rag_pipeline: Optional object with ``retrieve(parsed_class, project_path)``.
+        context: Project context in the prompt: ``ast`` (dependency declarations) or
+            ``none`` (nothing from other project files).
     """
     _ = feedback_config
     return GenerationPipeline(
@@ -265,4 +328,5 @@ def generate_test_for_file(
         feedback_context=feedback_context,
         max_depth=max_depth,
         add_missing_package=add_missing_package,
+        context=context,
     )

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from output import get_output
 
+_NOT_NEEDED_FOR_DRY_RUN = {"MANIFEST_PROVIDER_CREDENTIAL_MISSING", "MANIFEST_TOOLCHAIN_MISSING"}
+
 
 def run_benchmark_mode(
     manifest_path: str,
@@ -21,7 +23,8 @@ def run_benchmark_mode(
     Args:
         manifest_path: Path to benchmark manifest (JSON or TOML)
         output_dir: Directory for benchmark outputs
-        dry_run: If True, skip actual generation
+        dry_run: If True, write the prompts and estimate calls and tokens without
+            calling a model, compiling or running anything
 
     Returns:
         Exit code (0 on success, 1 on failure)
@@ -55,6 +58,11 @@ def run_benchmark_mode(
         return 1
 
     preflight_findings = validate_manifest_preflight(manifest)
+    if dry_run:
+        # No model is called and nothing is compiled, so keys and tools can wait.
+        for finding in preflight_findings:
+            if finding.code in _NOT_NEEDED_FOR_DRY_RUN:
+                finding.severity = "warning"
     preflight_errors = [finding for finding in preflight_findings if finding.severity == "error"]
     preflight_warnings = [
         finding for finding in preflight_findings if finding.severity == "warning"
@@ -79,6 +87,13 @@ def run_benchmark_mode(
         console.print(f"    Planned [yellow]{len(plans)}[/yellow] runs")
     else:
         print(f"    Planned {len(plans)} runs")
+
+    if dry_run:
+        from benchmark.dry_run import format_estimate, write_dry_run
+
+        estimate = write_dry_run(plans, output_dir)
+        print(format_estimate(estimate))
+        print(f"    Prompts: {output_dir}")
 
     output.print_info("\n[2/3] ⚙️ Executing runs...")
 

@@ -341,13 +341,13 @@ def _compute_rankings(
 ) -> list[dict[str, Any]]:
     weights = scoring.weights
 
-    entry_scores: dict[tuple[str, str], list[float]] = {}
+    entry_scores: dict[tuple[str, str, str], list[float]] = {}
 
     for result in results:
         if result.status != "ok":
             continue
 
-        key = (result.provider, result.model)
+        key = (result.provider, result.model, result.context)
         if key not in entry_scores:
             entry_scores[key] = []
 
@@ -355,16 +355,15 @@ def _compute_rankings(
         entry_scores[key].append(score)
 
     ranked_entries = []
-    for (provider, model), scores in entry_scores.items():
+    for (provider, model, context), scores in entry_scores.items():
         avg_score = sum(scores) / len(scores)
         run_count = len(scores)
-        success_count = sum(
-            1 for r in results if r.provider == provider and r.model == model and r.status == "ok"
-        )
-
         provider_results = [
-            r for r in results if r.provider == provider and r.model == model and r.status == "ok"
+            r
+            for r in results
+            if (r.provider, r.model, r.context) == (provider, model, context) and r.status == "ok"
         ]
+        success_count = len(provider_results)
         avg_coverage = 0.0
         coverages = [
             r.metrics.coverage_pct for r in provider_results if r.metrics.coverage_pct is not None
@@ -383,6 +382,7 @@ def _compute_rankings(
             {
                 "provider": provider,
                 "model": model,
+                "context": context,
                 "avg_score": round(avg_score, 4),
                 "run_count": run_count,
                 "success_count": success_count,
@@ -481,14 +481,14 @@ def _build_markdown_report(
             [
                 "## Rankings",
                 "",
-                "| Rank | Provider | Model | Avg Score | Success Rate | Avg Cov% | Quality | Trivial | Runs |",
-                "|------|----------|-------|-----------|--------------|---------|---------|---------|------|",
+                "| Rank | Provider | Model | Context | Avg Score | Success Rate | Avg Cov% | Quality | Trivial | Runs |",
+                "|------|----------|-------|---------|-----------|--------------|---------|---------|---------|------|",
             ]
         )
         for entry in rankings:
             lines.append(
                 f"| {entry['rank']} | {entry['provider']} | "
-                f"{entry['model']} | {entry['avg_score']:.4f} | "
+                f"{entry['model']} | {entry['context']} | {entry['avg_score']:.4f} | "
                 f"{entry['success_rate']:.1%} | {entry['avg_coverage_pct']:.1f} | "
                 f"{entry['avg_quality_score']:.4f} | {entry['trivial_count']} | "
                 f"{entry['run_count']} |"
@@ -506,8 +506,8 @@ def _build_markdown_report(
             [
                 "## Run Details",
                 "",
-                "| Run ID | Provider | Model | Dataset | Status | Cov% | Branch% | Mut% | Quality | Trivial | Gen(ms) |",
-                "|--------|----------|-------|---------|--------|------|---------|------|---------|---------|---------|",
+                "| Run ID | Provider | Model | Context | Dataset | Status | Cov% | Branch% | Mut% | Quality | Trivial | Gen(ms) |",
+                "|--------|----------|-------|---------|---------|--------|------|---------|------|---------|---------|---------|",
             ]
         )
     else:
@@ -515,8 +515,8 @@ def _build_markdown_report(
             [
                 "## Run Details",
                 "",
-                "| Run ID | Provider | Model | Dataset | Status | Cov% | Branch% | Quality | Trivial | Gen(ms) |",
-                "|--------|----------|-------|---------|--------|------|---------|---------|---------|---------|",
+                "| Run ID | Provider | Model | Context | Dataset | Status | Cov% | Branch% | Quality | Trivial | Gen(ms) |",
+                "|--------|----------|-------|---------|---------|--------|------|---------|---------|---------|---------|",
             ]
         )
     for result in results:
@@ -545,13 +545,13 @@ def _build_markdown_report(
                 else "-"
             )
             lines.append(
-                f"| {result.run_id} | {result.provider} | {result.model} | "
+                f"| {result.run_id} | {result.provider} | {result.model} | {result.context} | "
                 f"{result.dataset_id} | {status_icon} {result.status} | "
                 f"{cov} | {branch} | {mut} | {quality} | {trivial} | {gen_ms} |"
             )
         else:
             lines.append(
-                f"| {result.run_id} | {result.provider} | {result.model} | "
+                f"| {result.run_id} | {result.provider} | {result.model} | {result.context} | "
                 f"{result.dataset_id} | {status_icon} {result.status} | "
                 f"{cov} | {branch} | {quality} | {trivial} | {gen_ms} |"
             )
@@ -568,7 +568,7 @@ def _build_rag_comparison_section(results: list[RunResult]) -> list[str]:
         strategy = _get_retrieval_strategy(r)
         if strategy in ("rag", "hybrid"):
             rag_results.append(r)
-        else:
+        elif strategy == "ast":
             ast_results.append(r)
 
     if not rag_results:
@@ -618,11 +618,7 @@ def _build_rag_comparison_section(results: list[RunResult]) -> list[str]:
 
 
 def _get_retrieval_strategy(result: RunResult) -> str:
-    snapshot = result.config_snapshot or {}
-    strategy = snapshot.get("retrieval_strategy", "ast")
-    if isinstance(strategy, str):
-        return strategy.lower()
-    return "ast"
+    return result.context
 
 
 def _avg_field(results: list[RunResult], extractor) -> float:
@@ -672,12 +668,12 @@ def export_thesis_metrics_csv(
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    entry_stats: dict[tuple[str, str], dict[str, Any]] = {}
+    entry_stats: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     for result in results:
         if _is_environment_failure(result):
             continue
-        key = (result.provider, result.model)
+        key = (result.provider, result.model, result.context)
         if key not in entry_stats:
             entry_stats[key] = {
                 "success_count": 0,
@@ -748,10 +744,11 @@ def export_thesis_metrics_csv(
                 "avg_assertion_count",
                 "avg_generation_time_ms",
                 "score",
+                "context",
             ]
         )
 
-        for (provider, model), stats in entry_stats.items():
+        for (provider, model, context), stats in entry_stats.items():
             model_str = f"{provider}/{model}"
             total = stats["total_count"]
             success_rate = stats["success_count"] / total if total > 0 else 0.0
@@ -806,6 +803,7 @@ def export_thesis_metrics_csv(
                     f"{avg_assertion:.1f}",
                     f"{avg_gen_ms:.0f}",
                     f"{score:.4f}",
+                    context,
                 ]
             )
 

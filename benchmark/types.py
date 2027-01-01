@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
+from core.prompt_builder import DEFAULT_CONTEXT, ContextArm
+
 PreflightSeverity = Literal["error", "warning"]
 ProvenanceStatus = Literal["ok", "unavailable"]
 
@@ -157,6 +159,7 @@ class RunPlan:
     retry_count: int
     project_root: str
     repair_attempts: int = 0
+    context: ContextArm = DEFAULT_CONTEXT
 
 
 @dataclass(slots=True)
@@ -174,6 +177,14 @@ class RunResult:
     trial: int
     config_snapshot: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def context(self) -> str:
+        """Context arm of the run. Runs saved before the arms existed used ``ast``."""
+        snapshot = self.config_snapshot or {}
+        return str(
+            snapshot.get("context") or snapshot.get("retrieval_strategy") or DEFAULT_CONTEXT
+        ).lower()
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
@@ -185,6 +196,7 @@ class RunResult:
             "model": self.model,
             "dataset_id": self.dataset_id,
             "trial": self.trial,
+            "context": self.context,
             "config_snapshot": self.config_snapshot,
         }
 
