@@ -15,6 +15,9 @@ class CoverageResult:
     missed_branches: int = 0
     covered_lines: int = 0
     covered_branches: int = 0
+    method_pct: float | None = None
+    missed_methods: int = 0
+    covered_methods: int = 0
 
 
 def parse_coverage(jacoco_xml: Path, class_name: str | None = None) -> CoverageResult:
@@ -30,6 +33,7 @@ def parse_coverage(jacoco_xml: Path, class_name: str | None = None) -> CoverageR
     scopes = [root] if class_name is None else _class_elements(root, class_name)
     line_pct, missed_lines, covered_lines = _extract_counter(scopes, "LINE")
     branch_pct, missed_branches, covered_branches = _extract_counter(scopes, "BRANCH")
+    method_pct, missed_methods, covered_methods = _extract_counter(scopes, "METHOD")
 
     return CoverageResult(
         line_pct=line_pct,
@@ -38,6 +42,9 @@ def parse_coverage(jacoco_xml: Path, class_name: str | None = None) -> CoverageR
         missed_branches=missed_branches,
         covered_lines=covered_lines,
         covered_branches=covered_branches,
+        method_pct=method_pct,
+        missed_methods=missed_methods,
+        covered_methods=covered_methods,
     )
 
 

@@ -14,6 +14,9 @@ Usage:
 The release flags every test method as a Magic Number Test, so that one threshold
 is raised from 0 to 1. The other thresholds are the detector's defaults.
 
+``--tests human.csv`` reads the projects' own tests listed by
+``measure_effectiveness.py --what human`` instead of the saved ones.
+
 A file that the detector cannot parse, or in which it finds no test, is listed in
 ``unparsed.csv`` and left out of every average.
 
@@ -341,18 +344,38 @@ def _row(about: dict, outcome: dict) -> dict:
     }
 
 
-def measure(workdir: Path, sources: Path, as_saved: bool) -> list[dict]:
-    """Prepare every saved test and run the detector once over all of them."""
+def listed_tests(listing: Path, sources: Path) -> dict[str, list[tuple[Path, str, str]]]:
+    """Read ``(file, name, compile status)`` by project from a list of project tests."""
+    tests: dict[str, list[tuple[Path, str, str]]] = {}
+    with listing.open(encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            broken = row["problem"].startswith("does_not_compile")
+            found = (sources / row["project"] / row["test"], row["test"], "" if broken else "ok")
+            tests.setdefault(row["project"], []).append(found)
+    return tests
+
+
+def measure(
+    workdir: Path, sources: Path, as_saved: bool, listing: Path | None = None
+) -> list[dict]:
+    """Prepare every test and run the detector once over all of them."""
     jar = fetch_detector(workdir / "tool")
-    statuses = compile_statuses()
+    listed = listed_tests(listing, sources) if listing else None
+    statuses = {} if listing else compile_statuses()
     files, described = [], []
     for project in PROJECTS:
         index = index_sources(fetch_sources(project, sources))
-        for test in saved_tests(project):
-            name = test.relative_to(REPO_ROOT).as_posix()
+        if listed is None:
+            names = [
+                (test, test.relative_to(REPO_ROOT).as_posix()) for test in saved_tests(project)
+            ]
+            tests = [(test, name, statuses[name]) for test, name in names]
+        else:
+            tests = listed.get(project, [])
+        for test, name, compile_status in tests:
             source = test.read_text(encoding="utf-8", errors="replace")
             adapted, junit_tests = adapt(source)
-            copy = workdir / "input" / name
+            copy = workdir / "input" / project / name
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_text(source if as_saved else adapted, encoding="utf-8")
             production = find_production(test, source, index)
@@ -361,7 +384,7 @@ def measure(workdir: Path, sources: Path, as_saved: bool) -> list[dict]:
                 {
                     "project": project,
                     "test": name,
-                    "compile_status": statuses[name],
+                    "compile_status": compile_status,
                     "production": production.relative_to(sources).as_posix() if production else "",
                     "junit_tests": junit_tests,
                 }
@@ -377,11 +400,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sources", type=Path, help="Project clones (default: <workdir>/src).")
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR, help="Folder for the CSV files.")
     parser.add_argument("--as-saved", action="store_true", help="Do not adapt JUnit 5 syntax.")
+    parser.add_argument("--tests", type=Path, help="CSV list of project tests to read instead.")
     args = parser.parse_args(argv)
 
     workdir = args.workdir.resolve()
     sources = (args.sources or workdir / "src").resolve()
-    rows = measure(workdir, sources, args.as_saved)
+    rows = measure(workdir, sources, args.as_saved, args.tests)
     summary = summarize(rows, list(PROJECTS))
     write_csv(args.output / "per-test.csv", rows)
     write_csv(args.output / "summary.csv", summary)
