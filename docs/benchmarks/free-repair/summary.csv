@@ -1,0 +1,5 @@
+step,files,files_pct,tests_compile,tests_compile_pct,tests_pass,tests_pass_pct,files_some_pass,files_all_pass,line_pct_measured,line_pct_all_saved,mutation_pct_measured,mutation_pct_all_saved,line_n,mutation_n
+as_generated,196,23.6,1830,20.6,1281,14.4,175,77,75.8,14.7,64.5,10.8,161,139
+format,297,35.8,2743,30.8,1895,21.3,257,123,74.3,22.7,62.2,15.5,253,206
+imports,380,45.8,3684,41.4,2532,28.5,324,155,70.3,27.5,60.1,18.9,324,260
+removal,641,77.3,5873,66.0,3825,43.0,509,240,60.2,41.2,51.2,26.4,567,428

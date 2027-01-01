@@ -1,0 +1,8 @@
+verdict,errors,files_with_any,files_with_only
+in_prompt,1192,202,88
+not_in_prompt,638,95,30
+library,322,99,28
+invented,50,13,2
+test_code,156,72,42
+undetermined,560,196,90
+TOTAL,2918,449,
