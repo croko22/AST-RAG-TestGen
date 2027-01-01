@@ -279,4 +279,6 @@ def test_pit_waits_longer_for_a_mutant_only_in_a_patient_run(tmp_path, monkeypat
     normal = effectiveness._pit("a.Foo", "a.FooTest", tmp_path, "", tools)
     patient = effectiveness._pit("a.Foo", "a.FooTest", tmp_path, "", tools, True)
     assert "--timeoutConst" not in normal
-    assert patient == [*normal, "--timeoutConst", "30000"]
+    assert patient[: len(normal) + 2] == [*normal, "--timeoutConst", "30000"]
+    assert patient[-2] == "--jvmArgs"
+    assert all(option.endswith(".disable=true") for option in patient[-1].split(","))
