@@ -318,3 +318,12 @@ def test_published_class_list_is_complete():
 
     assert len(rows) == settings["classes"] == 100
     assert all(row[f"{arm}_sha256"] for row in rows for arm in module.ARMS)
+
+
+def test_frozen_before_arm_uses_the_limit_of_the_june_runs():
+    """The June batches set no limit, so the default of 10 applied."""
+    settings = json.loads((module.EXPERIMENT_DIR / "settings.json").read_text())
+
+    assert module.BEFORE_LIMIT == 10
+    assert settings["before"] == {"commit": module.BEFORE_COMMIT, "max_dependencies": 10}
+    assert settings["after"] == {"max_dependencies": module.AFTER_LIMIT}

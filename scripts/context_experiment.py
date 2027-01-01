@@ -51,9 +51,9 @@ from core.java_output import GenerationError, ensure_package, extract_java_code
 EXPERIMENT_DIR = REPO_ROOT / "docs" / "benchmarks" / "context-before-after"
 ARMS = ["none", "before", "after"]
 VERSIONS = ["as_generated", "with_package"]
-# Last commit before the context fixes, with the limit of the published runs.
+# Last commit before the context fixes. The June batches set no limit, so the default of 10 applied.
 BEFORE_COMMIT = "e0adca7"
-BEFORE_LIMIT = 5
+BEFORE_LIMIT = 10
 AFTER_LIMIT = 30
 SAMPLE_SIZE = 100
 SEED = 2027
