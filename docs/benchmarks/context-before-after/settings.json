@@ -4,7 +4,7 @@
   "seed": 2027,
   "before": {
     "commit": "e0adca7",
-    "max_dependencies": 5
+    "max_dependencies": 10
   },
   "after": {
     "max_dependencies": 30

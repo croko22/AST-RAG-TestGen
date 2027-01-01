@@ -7,12 +7,14 @@
 | Arm | Project context in the prompt |
 | --- | --- |
 | `none` | None |
-| `before` | As in the June 2026 runs: code at `e0adca7`, at most 5 dependencies |
+| `before` | As in the June 2026 runs: code at `e0adca7`, at most 10 dependencies |
 | `after` | Current code, at most 30 dependencies |
 
 The class source, instructions, model (Llama 3.3 70B Instruct), temperature (0.3) and output limit (4,096 tokens) are the same in all arms, and equal to the June settings.
 
 **The service is not the one used in June.** NVIDIA retired the model: on 2026-12-25 it answered 410 to the first six calls, and no reply was saved. The run now uses OpenRouter with one fixed host, `coreweave/fp16`, because hosts serve the model at different precision. All arms use that host, so the comparison between them is not affected.
+
+**Correction, 31 December 2026, before any reply existed:** the `before` arm was first frozen with a limit of 5. The June batches set no limit, so the default of 10 applied ([context coverage](../context-coverage/README.md)). The prompts were frozen again with 10, which changed 29 of the 100 `before` prompts. Two more hashes changed because of the system, as explained below. The sample and the other two arms did not change.
 
 ## Run it
 
@@ -27,6 +29,7 @@ python scripts/context_experiment.py evaluate --workdir $W            # no model
 ```
 
 - After `prepare`, `git diff` must show no change in `classes.csv`. That file has the hash of each prompt.
+- The exception is the `before` hash of `Darn` and `TypeUnifier` in morel. The June parser gives several files the name `Nullable`, and the first file the system lists is used, so one package line can change. The published hashes come from Windows; another system can give different ones.
 - `generate` can be stopped and repeated. It only asks for missing replies, and refuses to mix models, hosts, settings or instructions.
 - `evaluate` writes no summary if a test could not be measured. Run it again in that case.
 - The full run reads about 1.1 million tokens and writes at most 1.2 million.
