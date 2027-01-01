@@ -33,7 +33,7 @@ In the June 2026 runs, 35.6% of the project types that a class uses reached the 
 
 Within the same project and a similar class size, tests with complete context compile more often (odds ratio 1.79, p = 0.012). **This is an association, not an effect**: no test was generated without context.
 
-[Context coverage](../context-coverage/README.md) reports 26.4% for June 2026 because it uses a limit of 5 dependencies. The June batches set no limit, so the default of 10 applied, which gives the 35.6% used here.
+[Context coverage](../context-coverage/README.md) gives the same total by project and compares it with the current code.
 
 ## Files
 

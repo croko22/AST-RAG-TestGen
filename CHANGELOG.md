@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Include every project type a class uses: superclasses, interfaces, types used only in method bodies,
   enums, records, and classes behind static or nested imports. Coverage of used types went from 26.4%
   to 57.3% with the same limit of 5, and to 95.7% with a limit of 30
+- Correct the context coverage of the June 2026 runs: 35.6% of the used types, not 26.4%. They used the
+  default limit of 10 dependencies, and `scripts/measure_context_coverage.py` now uses it too
 - Write dependencies as full declarations: constructors, `extends`/`implements`, `throws`, generics,
   arrays, varargs, enum constants, record components and nested types
 - Fix the list of public methods the model is told to use, which was wrong for 344 of 811 classes
