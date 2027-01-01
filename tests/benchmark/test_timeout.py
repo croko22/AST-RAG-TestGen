@@ -38,7 +38,7 @@ class FakeProvider:
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
+            def do_POST(self):  # noqa: N802 - name required by http.server
                 self.rfile.read(int(self.headers["Content-Length"]))
                 provider.requests += 1
                 time.sleep(provider.delay)
