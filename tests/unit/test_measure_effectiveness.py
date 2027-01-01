@@ -140,7 +140,7 @@ def case(name: str) -> dict:
 def test_run_all_repeats_an_inconclusive_test_alone_and_keeps_the_order(tmp_path, problem):
     calls = []
 
-    def measure_one(test):
+    def measure_one(test, patient=False):
         calls.append(test["test"])
         return test | {"problem": problem if calls.count("B") == 1 and calls[-1] == "B" else ""}
 
@@ -153,7 +153,7 @@ def test_run_all_repeats_an_inconclusive_test_alone_and_keeps_the_order(tmp_path
 def test_run_all_continues_a_stopped_run(tmp_path):
     calls = []
 
-    def measure_one(test):
+    def measure_one(test, patient=False):
         if test["test"] == "B" and "B" not in calls:
             calls.append("B")
             raise RuntimeError("stopped")
@@ -213,7 +213,7 @@ def test_settle_repeats_only_the_rows_that_differ_and_records_every_value(tmp_pa
     results = iter([6, 6, 7, 6, 6])
     calls = []
 
-    def measure_one(test):
+    def measure_one(test, patient=False):
         calls.append(test["test"])
         return test | {"killed": next(results), "problem": ""}
 
@@ -262,9 +262,21 @@ def test_run_all_repeats_a_test_with_timed_out_mutants_alone(tmp_path):
     # On a busy computer a slow start looks like a time-out, which counts as a kill.
     timed_out = iter([22, 0])
     killed = iter([22, 19])
+    patience = []
 
-    def measure_one(test):
+    def measure_one(test, patient=False):
+        patience.append(patient)
         return test | {"killed": next(killed), "timed_out": next(timed_out), "problem": ""}
 
     (row,) = effectiveness.run_all(measure_one, [case("A")], 1, tmp_path / "p.jsonl")
     assert (row["killed"], row["timed_out"]) == (19, 0)
+    assert patience == [False, True]
+
+
+def test_pit_waits_longer_for_a_mutant_only_in_a_patient_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(effectiveness, "junit_launcher", lambda *args: tmp_path / "launcher.jar")
+    tools = {"pitest": tmp_path / "pitest.jar"}
+    normal = effectiveness._pit("a.Foo", "a.FooTest", tmp_path, "", tools)
+    patient = effectiveness._pit("a.Foo", "a.FooTest", tmp_path, "", tools, True)
+    assert "--timeoutConst" not in normal
+    assert patient == [*normal, "--timeoutConst", "30000"]

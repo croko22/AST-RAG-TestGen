@@ -63,6 +63,9 @@ HUMAN_RUN_TIMEOUT = 180
 HUMAN_MUTATION_TIMEOUT = 900
 # How often to repeat a row that differs from the published value.
 REPEATS = 5
+# Milliseconds that PIT adds to the normal time of a test before it stops a mutant. The
+# default, 4000, is too short for a test that starts slowly on a busy computer.
+PATIENT_MUTANT_TIMEOUT = 30000
 METRICS = ("line_pct", "branch_pct", "method_pct")
 # The columns that decide whether two runs of a test agree.
 MEASURED = ("tests", "passed", *METRICS, "mutants", "killed")
@@ -141,7 +144,9 @@ def _empty_record(project: str, test: str) -> dict:
     return {"project": project, "test": test, **dict.fromkeys(fields, "")}
 
 
-def measure(row: dict, workdir: Path, tools: dict[str, Path], mutate: bool) -> dict:
+def measure(
+    row: dict, workdir: Path, tools: dict[str, Path], mutate: bool, patient: bool = False
+) -> dict:
     """Run one test alone and describe the outcome."""
     project, test_file = row["project"], REPO_ROOT / row["test"]
     source = workdir / "src" / project
@@ -162,7 +167,7 @@ def measure(row: dict, workdir: Path, tools: dict[str, Path], mutate: bool) -> d
         try:
             _run(_javac(run / "out", classpath, test_file), run, RUN_TIMEOUT)
             name = test_class_name(test_file, code)
-            _execute(record, name, run, run, classpath, classes, tools, mutate, limits)
+            _execute(record, name, run, run, classpath, classes, tools, mutate, limits, patient)
         except subprocess.TimeoutExpired as error:
             record["problem"] = _timeout_problem(error)
     return record
@@ -193,7 +198,9 @@ def service_sources(tests: Path) -> list[Path]:
     return sources
 
 
-def measure_human(row: dict, workdir: Path, tools: dict[str, Path], mutate: bool) -> dict:
+def measure_human(
+    row: dict, workdir: Path, tools: dict[str, Path], mutate: bool, patient: bool = False
+) -> dict:
     """Run the project's own test of ``row["class"]`` with the same tools.
 
     It runs in a copy of the project, because some tests read files by relative path
@@ -223,7 +230,7 @@ def measure_human(row: dict, workdir: Path, tools: dict[str, Path], mutate: bool
                 error = re.search(r"error: .*", messages)
                 return record | {"problem": f"does_not_compile: {error[0] if error else ''}"}
             limits = (HUMAN_RUN_TIMEOUT, HUMAN_MUTATION_TIMEOUT)
-            _execute(record, name, run, copy, classpath, classes, tools, mutate, limits)
+            _execute(record, name, run, copy, classpath, classes, tools, mutate, limits, patient)
         except subprocess.TimeoutExpired as error:
             record["problem"] = _timeout_problem(error)
     return record
@@ -258,6 +265,7 @@ def _execute(
     tools: dict[str, Path],
     mutate: bool,
     limits: tuple[int, int],
+    patient: bool,
 ) -> None:
     """Run a compiled test in ``cwd`` and fill in the record. Reports go to ``run``."""
     target = record["class"]
@@ -283,10 +291,17 @@ def _execute(
         value = getattr(coverage, key)
         record[key] = "" if value is None else round(value, 1)
     if mutate and record["passed"]:
-        _mutate(record, target, test, run, cwd, classpath, tools, limits[1])
+        _mutate(record, target, test, run, cwd, classpath, tools, limits[1], patient)
 
 
-def _pit(targets: str, test: str, run: Path, classpath: str, tools: dict[str, Path]) -> list[str]:
+def _pit(
+    targets: str,
+    test: str,
+    run: Path,
+    classpath: str,
+    tools: dict[str, Path],
+    patient: bool = False,
+) -> list[str]:
     """Build the PIT command. Its report goes to ``run/pit/mutations.xml``."""
     pit = [str(tools[name]) for name in tools if name.startswith(("pitest", "commons"))]
     launcher = str(junit_launcher(classpath, tools["pitest"].parent))
@@ -296,6 +311,7 @@ def _pit(targets: str, test: str, run: Path, classpath: str, tools: dict[str, Pa
         + ["--reportDir", str(run / "pit"), "--targetClasses", targets]
         + ["--targetTests", test, "--sourceDirs", str(run), "--outputFormats", "XML"]
         + ["--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"]
+        + (["--timeoutConst", str(PATIENT_MUTANT_TIMEOUT)] if patient else [])
     )
 
 
@@ -308,8 +324,9 @@ def _mutate(
     classpath: str,
     tools: dict[str, Path],
     timeout: int,
+    patient: bool = False,
 ) -> None:
-    output = _run(_pit(f"{target},{target}$*", test, run, classpath, tools), cwd, timeout)
+    output = _run(_pit(f"{target},{target}$*", test, run, classpath, tools, patient), cwd, timeout)
     report = run / "pit" / "mutations.xml"
     if not report.exists():
         found_none = "No mutations found" in output
@@ -450,9 +467,10 @@ def _inconclusive(row: dict) -> bool:
 
 
 def run_all(
-    measure_one: Callable[[dict], dict], tests: list[dict], jobs: int, partial: Path
+    measure_one: Callable[..., dict], tests: list[dict], jobs: int, partial: Path
 ) -> list[dict]:
-    """Measure the tests in parallel. An inconclusive test runs again, alone.
+    """Measure the tests in parallel. An inconclusive test runs again, alone
+    and with more time for each mutant.
 
     Each result is saved in ``partial`` at once, one JSON object per line. If the run is
     stopped, the next one reads them and measures only the rest. The caller deletes the
@@ -484,12 +502,12 @@ def run_all(
                 save(future.result(), f"{len(done) + 1}/{len(tests)}")
         for test in tests:
             if _inconclusive(done[test["project"], test["test"]]):
-                save(measure_one(test), "again")
+                save(measure_one(test, patient=True), "again")
     return [done[test["project"], test["test"]] for test in tests]
 
 
 def settle(
-    measure_one: Callable[[dict], dict], tests: list[dict], rows: list[dict], published: Path
+    measure_one: Callable[..., dict], tests: list[dict], rows: list[dict], published: Path
 ) -> tuple[list[dict], list[dict]]:
     """Repeat alone every row that differs from the published file.
 
@@ -505,7 +523,7 @@ def settle(
         old = before.get((row["project"], row["test"]), {})
         changed = [key for key in MEASURED if old.get(key, str(row.get(key))) != str(row.get(key))]
         if changed:
-            repeats = [measure_one(test) for _ in range(REPEATS)]
+            repeats = [measure_one(test, patient=True) for _ in range(REPEATS)]
             texts = [json.dumps(repeat) for repeat in repeats]
             kept = json.loads(Counter(texts).most_common(1)[0][0])
             for key in changed:
@@ -570,7 +588,7 @@ def compare_runs(first: dict, again: dict) -> dict:
 
 
 def measure_and_write(
-    measure_one: Callable[[dict], dict], tests: list[dict], jobs: int, output: Path
+    measure_one: Callable[..., dict], tests: list[dict], jobs: int, output: Path
 ) -> list[dict]:
     """Measure the tests, settle the differences with ``output`` and replace it."""
     partial = output.with_suffix(".partial.jsonl")
@@ -626,7 +644,9 @@ def main(argv: list[str] | None = None) -> int:
         with (args.output / "classes.csv").open(encoding="utf-8") as handle:
             sizes = [r for r in csv.DictReader(handle) if r["project"] in projects]
         measure_and_write(
-            lambda r: measure_human(r, workdir, tools, not args.no_mutation),
+            lambda r, patient=False: measure_human(
+                r, workdir, tools, not args.no_mutation, patient
+            ),
             human_tests(sizes, workdir),
             args.jobs,
             args.output / "human.csv",
@@ -641,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
         tests = {row["class"]: row for group in groups.values() for row in group}
         partial = args.output / "human.stability.partial.jsonl"
         again = run_all(
-            lambda r: measure_human(r, workdir, tools, True),
+            lambda r, patient=False: measure_human(r, workdir, tools, True, patient),
             list(tests.values()),
             args.jobs,
             partial,
@@ -665,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
         print("No saved test of this project compiles.")
         return 0
     rows = measure_and_write(
-        lambda r: measure(r, workdir, tools, not args.no_mutation),
+        lambda r, patient=False: measure(r, workdir, tools, not args.no_mutation, patient),
         compiled,
         args.jobs,
         args.output / "per-test.csv",
