@@ -51,9 +51,9 @@ from core.java_output import GenerationError, ensure_package, extract_java_code
 EXPERIMENT_DIR = REPO_ROOT / "docs" / "benchmarks" / "context-before-after"
 ARMS = ["none", "before", "after"]
 VERSIONS = ["as_generated", "with_package"]
-# Last commit before the context fixes, with the limit of the published runs.
+# Last commit before the context fixes. The June batches set no limit, so the default of 10 applied.
 BEFORE_COMMIT = "e0adca7"
-BEFORE_LIMIT = 5
+BEFORE_LIMIT = 10
 AFTER_LIMIT = 30
 SAMPLE_SIZE = 100
 SEED = 2027
@@ -242,7 +242,7 @@ def prepare(root: Path, workdir: Path, size: int, seed: int) -> list[Case]:
     for project, name in sample:
         path = eligible[project][name]
         code = path.read_text(encoding="utf-8")
-        case = Case(project, name, str(path.relative_to(workdir)), coverage.package_of(code))
+        case = Case(project, name, path.relative_to(workdir).as_posix(), coverage.package_of(code))
         contexts = {"none": "", "before": before[str(path)], "after": after[str(path)]}
         for arm, context in contexts.items():
             write_text(prompt_path(root, arm, case), context)

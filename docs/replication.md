@@ -161,7 +161,7 @@ python scripts/measure_compile_rate.py --workdir /tmp/compile-rate --jobs 10
 python scripts/measure_context_coverage.py --workdir /tmp/compile-rate --output /tmp/coverage.csv
 ```
 
-Expected totals: 196 of 829 saved tests compile, and 1,080 of 1,556 same-package types reach the prompt with the current code (83 with the June 2026 code). See [compile rate](benchmarks/compile-rate/README.md) and [context coverage](benchmarks/context-coverage/README.md).
+Expected totals: 196 of 829 saved tests compile, and 1,338 of 1,556 same-package types reach the prompt with the current code (107 with the June 2026 code). See [compile rate](benchmarks/compile-rate/README.md) and [context coverage](benchmarks/context-coverage/README.md).
 
 ### Expected Results
 
