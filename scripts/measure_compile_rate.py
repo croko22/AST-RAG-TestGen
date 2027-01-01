@@ -25,6 +25,7 @@ import csv
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -150,7 +151,8 @@ def _run(command: list[str], cwd: Path, timeout: int = BUILD_TIMEOUT) -> None:
 def _maven(workdir: Path) -> list[str]:
     skips = ["rat.skip", "checkstyle.skip", "enforcer.skip", "forbiddenapis.skip"]
     skips.append("animal.sniffer.skip")
-    return ["mvn", "-q", "-B", f"-Dmaven.repo.local={workdir / 'm2'}"] + [
+    # On Windows Maven is mvn.cmd, which is only found by its full path.
+    return [shutil.which("mvn") or "mvn", "-q", "-B", f"-Dmaven.repo.local={workdir / 'm2'}"] + [
         f"-D{name}=true" for name in skips
     ]
 

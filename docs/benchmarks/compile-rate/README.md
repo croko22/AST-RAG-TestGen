@@ -39,5 +39,5 @@ If a project fails or a test cannot be measured, the other projects still run. T
 
 - 180 tests from commons-dbutils, commons-validator, cucumber-expressions and datafaker were not kept, so they cannot be measured.
 - The unit is a whole file with about 11 tests. One error fails the file, so do not compare this rate directly with studies that count single methods.
-- Tests were compiled but not executed.
+- Compiling does not mean useful. See the [effectiveness](../effectiveness/README.md) of the 196 tests that compile.
 - `summary.csv` gives the rate over saved files (23.6%) and over all attempts (23.1%). The table above uses saved files.

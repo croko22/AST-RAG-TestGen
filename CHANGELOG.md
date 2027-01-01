@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `scripts/measure_compile_rate.py`: 196 of 829 saved tests compile (23.6%). The 98.0% reported
   before is the share of runs where the model returned a file
 - Add `scripts/measure_context_coverage.py`, which shows how much project context reaches the prompt
+- Add `scripts/measure_free_repair.py`, which repairs the saved tests with fixed rules and no model calls:
+  format, missing imports, and removal of the test methods with errors
+- Add `scripts/classify_compile_errors.py`, which checks whether the June 2026 prompt contained the
+  declaration behind each remaining compile error. Nobody has checked its verdicts by hand yet
+- Add `scripts/export_numbers.py`, which writes the published results as LaTeX commands and checks
+  whether a document still has the current values
 - Add the 2027 research plan
 - Add `scripts/context_experiment.py`, which compares no context, the June 2026 context and the current one
 - Use only the hosts in `OPENROUTER_PROVIDER_ORDER`, which was read and then ignored, and report
@@ -40,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Include every project type a class uses: superclasses, interfaces, types used only in method bodies,
   enums, records, and classes behind static or nested imports. Coverage of used types went from 26.4%
   to 57.3% with the same limit of 5, and to 95.7% with a limit of 30
+- Correct the context coverage of the June 2026 runs: 35.6% of the used types, not 26.4%. They used the
+  default limit of 10 dependencies, and `scripts/measure_context_coverage.py` now uses it too
+- Use that limit of 10 in the `before` arm of `scripts/context_experiment.py`, and freeze its prompts again.
+  No reply existed yet
 - Write dependencies as full declarations: constructors, `extends`/`implements`, `throws`, generics,
   arrays, varargs, enum constants, record components and nested types
 - Fix the list of public methods the model is told to use, which was wrong for 344 of 811 classes

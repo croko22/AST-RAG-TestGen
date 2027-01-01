@@ -16,7 +16,9 @@ AST-RAG TestGen generates JUnit 5 + Mockito tests through a 4-step pipeline:
 This is a research prototype. In the June 2026 benchmark, the model returned a file in 98.0% of the runs, but only **23.6% of the saved tests compile** (196 of 829, six projects). Review and compile every generated test before using it.
 
 - [Compile rate](docs/benchmarks/compile-rate/README.md) and how to reproduce it
+- [Effectiveness](docs/benchmarks/effectiveness/README.md): pass rate, coverage and mutation score of the tests that compile
 - [Project context that reaches the prompt](docs/benchmarks/context-coverage/README.md), a likely cause
+- [Format fixes and missing context](docs/benchmarks/format-fixes-and-context/README.md): two fixes without a model raise the compile rate to 35.8%
 - [Research plan 2027](docs/research/plan-2027.md) and the [roadmap issue](https://github.com/croko22/AST-RAG-TestGen/issues/20)
 
 ### Features

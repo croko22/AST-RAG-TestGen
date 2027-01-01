@@ -139,6 +139,25 @@ class TestParseCoverage:
         assert (result.missed_lines, result.covered_lines) == (6, 4)
         assert result.line_pct == 40.0
 
+    def test_reads_the_method_counter(self, tmp_path):
+        xml_path = tmp_path / "jacoco.xml"
+        xml_path.write_text(
+            """<report name="p"><package name="a">
+              <class name="a/Foo"><counter type="METHOD" missed="1" covered="2"/></class>
+              <class name="a/Foo$Inner"><counter type="METHOD" missed="1" covered="0"/></class>
+              <class name="a/Bar"><counter type="METHOD" missed="0" covered="4"/></class>
+            </package><counter type="METHOD" missed="2" covered="6"/></report>"""
+        )
+
+        project, scoped = parse_coverage(xml_path), parse_coverage(xml_path, class_name="a.Foo")
+
+        assert project.method_pct == 75.0
+        assert (scoped.method_pct, scoped.missed_methods, scoped.covered_methods) == (50.0, 2, 2)
+
+    def test_no_method_counter_gives_no_method_coverage(self, tmp_path):
+        result = parse_coverage(_write_jacoco_xml(tmp_path / "jacoco.xml"))
+        assert (result.line_pct, result.method_pct) == (80.0, None)
+
     def test_unknown_class_has_no_coverage(self, tmp_path):
         xml_path = tmp_path / "jacoco.xml"
         xml_path.write_text(self.NESTED_REPORT)

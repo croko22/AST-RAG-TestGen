@@ -1,0 +1,8 @@
+project,saved,compiled,ran,all_methods_pass,methods,methods_passed,line_pct_compiled,branch_pct_compiled,method_pct_compiled,mutation_pct_measured,mutation_pct_with_failing,line_n,branch_n,method_n,mutation_n,line_pct_all_saved
+commons-cli,14,0,0,0,0,0,,,,,,0,0,0,0,0.0
+commons-collections4,337,121,121,50,1196,850,72.1,65.9,75.2,64.6,57.2,98,72,98,85,21.0
+ice4j,170,13,13,5,75,43,86.2,66.0,84.6,81.0,70.8,10,5,10,7,5.1
+jsoup,82,15,15,3,169,124,75.2,48.7,79.7,54.6,46.8,15,11,15,12,13.7
+morel,140,24,23,7,188,125,83.7,53.7,86.5,61.9,61.9,18,12,18,16,10.8
+rtree,86,23,23,12,191,139,81.8,66.0,82.7,66.3,63.0,20,9,20,19,19.0
+TOTAL,829,196,195,77,1819,1281,75.8,62.8,78.4,64.5,58.2,161,109,161,139,14.7
