@@ -242,7 +242,7 @@ def prepare(root: Path, workdir: Path, size: int, seed: int) -> list[Case]:
     for project, name in sample:
         path = eligible[project][name]
         code = path.read_text(encoding="utf-8")
-        case = Case(project, name, str(path.relative_to(workdir)), coverage.package_of(code))
+        case = Case(project, name, path.relative_to(workdir).as_posix(), coverage.package_of(code))
         contexts = {"none": "", "before": before[str(path)], "after": after[str(path)]}
         for arm, context in contexts.items():
             write_text(prompt_path(root, arm, case), context)
