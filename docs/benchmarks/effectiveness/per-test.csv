@@ -58,7 +58,7 @@ commons-collections4,results/nvidia/commons-collections4/run_0167/BagTest.java,o
 commons-collections4,results/nvidia/commons-collections4/run_0174/BloomFilterTest.java,org.apache.commons.collections4.bloomfilter.BloomFilter,19,1,0.0,0.0,0.0,44,0,0,org.mockito.exceptions.misusing.UnnecessaryStubbingException,
 commons-collections4,results/nvidia/commons-collections4/run_0176/CountingBloomFilterTest.java,org.apache.commons.collections4.bloomfilter.CountingBloomFilter,23,23,0.0,0.0,0.0,27,0,0,,
 commons-collections4,results/nvidia/commons-collections4/run_0179/CellExtractorTest.java,org.apache.commons.collections4.bloomfilter.CellExtractor,7,0,18.5,12.5,33.3,,,,java.lang.NullPointerException,
-commons-collections4,results/nvidia/commons-collections4/run_0180/IndexExtractorTest.java,org.apache.commons.collections4.bloomfilter.IndexExtractor,9,9,62.5,50.0,70.6,32,16,2,,
+commons-collections4,results/nvidia/commons-collections4/run_0180/IndexExtractorTest.java,org.apache.commons.collections4.bloomfilter.IndexExtractor,9,9,62.5,50.0,70.6,32,16,1,,
 commons-collections4,results/nvidia/commons-collections4/run_0181/ShapeTest.java,org.apache.commons.collections4.bloomfilter.Shape,27,26,91.9,67.9,100.0,73,36,0,org.opentest4j.AssertionFailedError,
 commons-collections4,results/nvidia/commons-collections4/run_0189/BitMapsTest.java,org.apache.commons.collections4.bloomfilter.BitMaps,14,10,75.0,100.0,66.7,24,20,0,org.opentest4j.AssertionFailedError,
 commons-collections4,results/nvidia/commons-collections4/run_0193/TreeListTest.java,org.apache.commons.collections4.list.TreeList,12,0,0.3,0.0,1.7,,,,org.mockito.exceptions.misusing.InjectMocksException,
