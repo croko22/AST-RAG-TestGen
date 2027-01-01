@@ -441,8 +441,12 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def _inconclusive(row: dict) -> bool:
-    """Tell whether the machine, not the test, may explain the result."""
-    return row["problem"].endswith("_timeout") or row["problem"] == "broken_mutation_report"
+    """Tell whether a busy computer, not the test, may explain the result.
+
+    PIT counts a mutant that times out as killed, and a slow start also looks like that.
+    """
+    stopped = row["problem"].endswith("_timeout") or row["problem"] == "broken_mutation_report"
+    return stopped or bool(int(row.get("timed_out") or 0))
 
 
 def run_all(

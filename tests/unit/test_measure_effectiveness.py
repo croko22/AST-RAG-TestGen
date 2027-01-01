@@ -256,3 +256,15 @@ def test_compare_runs_puts_both_scores_side_by_side():
     row = effectiveness.compare_runs(first, again)
     assert (row["killed_first"], row["killed_again"]) == ("2", "1")
     assert (row["score_change"], row["changed"]) == (-25.0, "killed")
+
+
+def test_run_all_repeats_a_test_with_timed_out_mutants_alone(tmp_path):
+    # On a busy computer a slow start looks like a time-out, which counts as a kill.
+    timed_out = iter([22, 0])
+    killed = iter([22, 19])
+
+    def measure_one(test):
+        return test | {"killed": next(killed), "timed_out": next(timed_out), "problem": ""}
+
+    (row,) = effectiveness.run_all(measure_one, [case("A")], 1, tmp_path / "p.jsonl")
+    assert (row["killed"], row["timed_out"]) == (19, 0)
