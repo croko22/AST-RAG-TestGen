@@ -40,16 +40,55 @@ Line is 1.2 points higher, branch 2.3 points higher and mutation 0.7 points lowe
 
 ## 30 project classes
 
-Not run yet.
+The classes of the context pilot ([#50](https://github.com/croko22/AST-RAG-TestGen/issues/50)), one seed. These are the classes on which the model arms will be measured. **There are no published values for them.** All numbers are measured here.
+
+| | Processed classes | All 30, failures as 0 | 26 classes with code, failures as 0 |
+| --- | ---: | ---: | ---: |
+| Classes | 23 | 30 | 26 |
+| Compile | 100.0% (23) | 76.7% (30) | 88.5% (26) |
+| Line coverage | 75.4% (23) | 57.8% (30) | 66.7% (26) |
+| Branch coverage | 67.9% (20) | 50.3% (27) | 59.1% (23) |
+| Method coverage | 84.4% (23) | 64.7% (30) | 74.7% (26) |
+| Mutation score | 55.3% (22) | 42.0% (29) | 48.7% (25) |
+
+In brackets, the classes in each average. A class with no branches or no mutants is left out of that average, unless EvoSuite failed on it. The last column leaves out four interfaces with no executable code, which no tool can cover. Use the middle column when the model arms count them as 0, and the last one when they leave them out.
+
+Over all classes, PIT made 1,141 mutants in the processed ones and 686 were killed. The 7 failed classes have no mutant count, and count as 0.
+
+**Pass rate: 626 of 626 test methods (100%), not comparable with a model's**, for the reason above.
+
+| Project | Processed | Line | Branch | Mutation |
+| --- | ---: | ---: | ---: | ---: |
+| commons-cli | 4 of 5 | 77.4% | 77.8% | 66.3% |
+| commons-collections4 | 4 of 5 | 66.2% | 66.8% | 57.5% |
+| ice4j | 3 of 5 | 10.9% | 4.2% | 2.0% |
+| jsoup | 5 of 5 | 78.1% | 60.1% | 51.2% |
+| morel | 4 of 5 | 66.2% | 62.4% | 55.4% |
+| rtree | 3 of 5 | 48.0% | 31.2% | 21.4% |
+
+Per project, failures count as 0, interfaces included. Five classes per project are too few to compare projects.
+
+### Classes that EvoSuite could not process
+
+| Class | Cause |
+| --- | --- |
+| `OrderedBidiMap`, `Tracer`, `Geometry`, `Line` | `no_test_goals`: interfaces with no executable code |
+| `IceMediaStream` | `scaffolding_failed`: EvoSuite generated 2 tests, then dropped them in its own JUnit check, which failed with `Could not initialize class java.util.logging.LogRecord$CallerFinder` |
+| `Parser` | `no_tests_generated`: 0 tests for 390 goals. The class is abstract |
+| `PeerReflexiveCandidate` | `no_tests_generated`: 0 tests for 18 goals. Cause not found |
+
+### Changes to the classpath
+
+Two jars on the morel classpath hold classes newer than Java 11 (`jackson-core-2.20.1`, `jline-3.25.0`). EvoSuite stops on the first one it reads, before testing any morel class. The script copies those jars without these classes, which Java 11 cannot load anyway. The built projects are only read.
 
 ## Machine load
 
 EvoSuite searches for a fixed wall-clock time, and PIT counts a timed-out mutant as killed. So **a busy machine changes the results.** Other Java builds ran on this machine at the same time.
 
-| | Seed 1 |
-| --- | --- |
-| Parallel jobs | 4 for some runs, 3 for the others |
-| Whole-machine CPU during generation, mean of the 104 runs | 63% (lowest run 42%, highest 80%) |
+| | HumanEval-Java, seed 1 | Project classes, seed 1 |
+| --- | --- | --- |
+| Parallel jobs | 4 for some runs, 3 for the others | 3 |
+| Whole-machine CPU during generation: mean of the runs (lowest, highest) | 63% (42%, 80%) | 56% (47%, 67%) |
 
 CPU was sampled every 30 s. Every run with a mean above 80% was repeated, whatever its result. This was measured on 19 of the repeated runs:
 
@@ -66,9 +105,10 @@ Average smelly test methods per suite, with the detector of [test-smells](../tes
 
 | | Assertion Roulette | Duplicate Assert | Eager Test | Exception Handling | Lazy Test | Magic Number |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| HumanEval-Java | 0.40 | 0.01 | 0.22 | 5.75 | 5.28 | 1.33 |
+| HumanEval-Java (104 suites) | 0.40 | 0.01 | 0.22 | 5.75 | 5.28 | 1.33 |
+| Project classes (23 suites) | 5.26 | 1.35 | 17.17 | 27.22 | 63.22 | 5.39 |
 
-A suite has 5.75 test methods on average. Every EvoSuite method declares `throws Throwable`, which the detector counts as Exception Handling.
+Sensitive Equality is 0.57 on the project classes. Classes without a suite have no smells to count. A suite has 5.75 test methods on average on HumanEval-Java and 27 on the project classes. Every EvoSuite method declares `throws Throwable`, which the detector counts as Exception Handling.
 
 ## Setup
 
@@ -89,7 +129,7 @@ The [EvoSuite release](https://github.com/EvoSuite/evosuite/releases/tag/v1.2.0)
 | Setting | Why |
 | --- | --- |
 | `-Duse_separate_classloader=false` | **With the default, JaCoCo reports 0% coverage.** It only changes an annotation in the written test. Checked on `id_0`: 0 of 6 lines before, 6 of 6 after. PIT killed 9 of 10 mutants both ways. |
-| `-Dnew_statistics=false` | Reporting progress to the master process aborted the run on the two project classes it was seen on. It worked without it. |
+| `-Dnew_statistics=false` | Reporting progress to the master process aborted the run on two project classes. `QueryParser` worked with the setting in a direct check. |
 
 The tests run with the JUnit console launcher on the ordinary classpath. With the suite in the launcher's own class loader, every test failed with a `LinkageError`.
 
@@ -103,6 +143,10 @@ Windows only, because the pinned JDK is the Windows one. Run from the repository
 python scripts/prepare_humaneval_java.py
 python scripts/run_evosuite.py --workdir C:/tmp/evosuite-baseline \
     --humaneval datasets/humaneval-java --seeds 1 --jobs 3
+# The projects must be built by scripts/measure_compile_rate.py first.
+python scripts/run_evosuite.py --workdir C:/tmp/evosuite-baseline \
+    --classes docs/benchmarks/evosuite/real-classes.csv \
+    --sources C:/tmp/compile-rate/src --seeds 1 --jobs 3
 ```
 
 A stopped run continues where it was. The CSV files here are written only when every run is done. Results differ between machines, because the search is limited by time.
@@ -111,4 +155,5 @@ A stopped run continues where it was. The CSV files here are written only when e
 | --- | --- |
 | [`humaneval-per-class.csv`](humaneval-per-class.csv) | One row per subject and seed |
 | [`humaneval-summary.csv`](humaneval-summary.csv) | Averages per seed, over processed and over all subjects |
-| [`real-classes.csv`](real-classes.csv) | The 30 project classes of the context pilot |
+| [`real-per-class.csv`](real-per-class.csv), [`real-summary.csv`](real-summary.csv) | The same for the 30 project classes |
+| [`real-classes.csv`](real-classes.csv) | The list of those classes |
