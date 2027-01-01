@@ -95,7 +95,8 @@ them under `calls`: `input_tokens`, `output_tokens`, `finish_reason`, `model`, `
 
 With two or more arms, the rankings, `thesis_metrics.csv` and the "Paired Comparison" table use
 only the classes where every arm and trial finished without an `environment_failure`. The report
-says how many. The summary statistics still cover all runs. `thesis-report` does not pair.
+says how many. `thesis-report` does the same and leaves out every `environment_failure` run. The summary
+statistics still cover all runs.
 
 ## Coverage Fidelity Behavior
 

@@ -269,7 +269,9 @@ def _git_is_dirty(repo_root: Path) -> bool | None:
 
 def _is_environment_failure(result: RunResult) -> bool:
     """The infrastructure failed, so the run says nothing about the model."""
-    return result.metrics.failure_type == "environment_failure"
+    # The thesis report passes its flat records, which hold the type themselves.
+    metrics = getattr(result, "metrics", result)
+    return metrics.failure_type == "environment_failure"
 
 
 def _complete_classes(results: list[RunResult]) -> tuple[set, set]:
