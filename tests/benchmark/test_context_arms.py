@@ -81,7 +81,7 @@ def test_adding_an_arm_keeps_the_ids_of_the_ast_runs():
     assert alone[0].run_id == next(plan.run_id for plan in both if plan.context == "ast")
 
 
-@pytest.mark.parametrize("contexts", [[], ["random"], ["none", "none"]])
+@pytest.mark.parametrize("contexts", [[], ["hybrid"], ["none", "none"]])
 def test_manifest_rejects_invalid_arms(tmp_path, contexts):
     path = _write_manifest(tmp_path, _data(contexts=contexts))
 
@@ -178,3 +178,18 @@ def test_reports_never_pool_the_arms(tmp_path):
     report = bundle.report_path.read_text(encoding="utf-8")
     assert "| nvidia | m | none |" in report
     assert "| nvidia | m | ast |" in report
+
+
+def test_random_cannot_use_repair_either(tmp_path):
+    data = _data(contexts=["random", "ast"])
+    data["run"] = {**data.get("run", {}), "repair_attempts": 1}
+
+    with pytest.raises(ManifestValidationError, match="random"):
+        load_manifest(_write_manifest(tmp_path, data))
+
+
+def test_each_trial_of_the_random_arm_is_a_different_run():
+    plans = plan_runs(_manifest(contexts=["none", "random", "ast"]))
+
+    assert [plan.context for plan in plans[:3]] == ["none", "random", "ast"]
+    assert len({plan.run_id for plan in plans}) == len(plans)

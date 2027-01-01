@@ -38,6 +38,7 @@ def write_dry_run(plans: list[RunPlan], output_dir: Path | str) -> dict[str, Any
             plan.project_root,
             max_dependencies=plan.max_dependencies,
             context=plan.context,
+            context_seed=plan.trial,
         )
         system, user = _messages(plan.provider, prompt.code_under_test, prompt.dependency_context)
         run_dir = root / plan.run_id

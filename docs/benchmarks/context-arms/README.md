@@ -1,4 +1,4 @@
-# Context arms: `none` and `ast`
+# Context arms: `none`, `random` and `ast`
 
 **Status: ready, not run.** No model was called. The paid run needs an approved model and budget.
 
@@ -7,7 +7,8 @@
 | Arm | Prompt |
 | --- | --- |
 | `none` | The class under test, the list of its own public methods and the task |
-| `ast` (default) | The same, plus the declarations of the project types it uses |
+| `random` | The same as `none`, plus declarations of unrelated types of the same project, as many and about as long as those of `ast` |
+| `ast` (default) | The same as `none`, plus the declarations of the project types it uses |
 
 ```json
 "matrix": {
@@ -21,13 +22,39 @@
 - A manifest without `contexts` runs `ast`, with the same run IDs as before. A run ID does not depend on the prompt text, so use a new output folder for new runs.
 - Each arm has its own run ID, so no run overwrites or reuses the output of the other.
 - `context` is saved in every `result.json`, in `results.json` and in the config snapshot. Rankings and `thesis_metrics.csv` have one row per arm.
-- `none` does not accept `repair_attempts`, because compiler errors quote signatures of other classes.
+- `none` and `random` do not accept `repair_attempts`, because compiler errors quote signatures of other classes.
 
 ## Why `none` lists the public methods
 
 The list is cut from the class itself, so it adds nothing from another file. Both arms start with the same text, and the only difference is the declarations. Without the list, a gain of `ast` could come from the list instead of the project context.
 
 The `none` arm of [context-before-after](../context-before-after/README.md) has no list, so do not mix the results of the two.
+
+## How `random` is drawn
+
+- A type is **unrelated** when the class under test does not depend on it or name it, and it does not name the class.
+- Each real declaration is replaced by a random one within 10% of its length. When there is none, the closest one is used, and the next draw makes up the difference.
+- The draw depends on the class and the trial number, so it is repeatable and every trial sees other types.
+- When `max_dependencies` hides some types, both arms print the same "more dependencies" line.
+- A project without enough unrelated types raises an error.
+
+**650 of the 702 classes with project dependencies get a random context within 10% of the real length** (limit 30, trial 1; the median ratio is 1.00):
+
+| Project | Classes | Enough unrelated types | Within 10% |
+| --- | ---: | ---: | ---: |
+| commons-cli | 12 | 9 | 6 |
+| commons-collections4 | 292 | 292 | 288 |
+| ice4j | 146 | 146 | 145 |
+| jsoup | 72 | 70 | 40 |
+| morel | 113 | 113 | 106 |
+| rtree | 67 | 67 | 65 |
+| **Total** | **702** | **697** | **650** |
+
+The losses are not random: most are in jsoup and in classes with more than 10 dependencies. [`random-balance.csv`](random-balance.csv) has every class, and [the protocol](../../research/context-experiment-protocol.md) says which ones can take part.
+
+```bash
+python scripts/check_random_context.py --workdir /tmp/compile-rate --output random-balance.csv
+```
 
 ## What the paid run needs
 
@@ -130,4 +157,4 @@ So `none` has the same role, a plain prompt without extra information, but it is
 
 - The example tests name classes of the mock project (`UsuarioRepository`), which is not in the benchmark.
 - The headings also change the `after` prompt of [context-before-after](../context-before-after/README.md). Its frozen hashes no longer match, so prepare that experiment again before running it.
-- `ast` prompts are longer, so a gain could come from length. The `random` arm of [#14](https://github.com/croko22/AST-RAG-TestGen/issues/14) is needed to tell.
+- `ast` prompts are longer than `none`, so a gain over `none` could come from length. Compare with `random` to tell. The pilot manifests have only `none` and `ast`.

@@ -67,6 +67,7 @@ def _execute_generation(
         llm_model=plan.model,
         feedback_context=feedback_context,
         context=plan.context,
+        context_seed=plan.trial,
     )
 
     end_time = time.monotonic()

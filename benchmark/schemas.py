@@ -127,11 +127,12 @@ class BenchmarkManifest(StrictModel):
     toolchain_versions: ToolchainVersions | None = None
 
     @model_validator(mode="after")
-    def validate_none_context_without_repair(self) -> BenchmarkManifest:
+    def validate_controls_without_repair(self) -> BenchmarkManifest:
         """Compiler errors quote signatures of other classes, so repair is project context."""
-        if "none" in self.matrix.contexts and self.run.repair_attempts > 0:
+        controls = [name for name in self.matrix.contexts if name != "ast"]
+        if controls and self.run.repair_attempts > 0:
             raise ValueError(
-                "run.repair_attempts must be 0 with the none context: "
+                f"run.repair_attempts must be 0 with the {' and '.join(controls)} context: "
                 "compiler errors quote other project files"
             )
         return self

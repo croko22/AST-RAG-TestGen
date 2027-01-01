@@ -11,8 +11,9 @@ from typing import Any, Literal, get_args
 from core.parsing.models import MethodSignature, ParsedJavaClass
 from core.parsing.outline import format_declarations, public_methods
 
-# Which project context the prompt has. "none" is the plain-prompt baseline.
-ContextArm = Literal["none", "ast"]
+# Which project context the prompt has. "none" is the plain-prompt baseline and "random"
+# the placebo: unrelated project types, as many and as long as the real dependencies.
+ContextArm = Literal["none", "random", "ast"]
 DEFAULT_CONTEXT: ContextArm = "ast"
 
 PUBLIC_METHODS_HEADING = "## Public Methods of the Class Under Test"

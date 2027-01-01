@@ -23,6 +23,7 @@ from core.prompt_builder import (
     ContextArm,
     build_prompt,
 )
+from core.random_context import choose_unrelated
 from output import get_output
 from rag.pipeline import RAGConfig, RAGPipeline, RAGResult
 
@@ -81,6 +82,7 @@ class GenerationPipeline:
         self._llm_client = llm_client
         self._rag_pipeline = rag_pipeline
         self._output = output
+        self._projects: dict[str, list[ParsedJavaClass]] = {}
 
     def generate(
         self,
@@ -96,6 +98,7 @@ class GenerationPipeline:
         max_depth: int = DEFAULT_MAX_DEPTH,
         add_missing_package: bool = True,
         context: ContextArm = DEFAULT_CONTEXT,
+        context_seed: int = 0,
     ) -> GenerationResult:
         """Run parse, dependency resolution, prompt assembly and generation."""
         output = get_output() if self._output is None else self._output
@@ -107,6 +110,7 @@ class GenerationPipeline:
             feedback_context=feedback_context,
             max_depth=max_depth,
             context=context,
+            context_seed=context_seed,
         )
         parsed_class = prompt.parsed_class
         timings = prompt.timings
@@ -158,10 +162,17 @@ class GenerationPipeline:
         feedback_context: str | None = None,
         max_depth: int = DEFAULT_MAX_DEPTH,
         context: ContextArm = DEFAULT_CONTEXT,
+        context_seed: int = 0,
     ) -> PreparedPrompt:
-        """Run every step before the model call, so a dry run sees the real prompt."""
-        if context == "none" and rag_config is not None:
-            raise ValueError("The none context cannot use retrieval")
+        """Run every step before the model call, so a dry run sees the real prompt.
+
+        ``context_seed`` only changes which types the random context draws.
+        """
+        if context != "ast" and rag_config is not None:
+            raise ValueError(f"The {context} context cannot use retrieval")
+        if context == "random" and feedback_context:
+            # Compiler errors quote the signatures that this arm must not show.
+            raise ValueError("The random context cannot include feedback_context")
         output = get_output() if self._output is None else self._output
         timings: dict[str, int] = {}
 
@@ -177,6 +188,14 @@ class GenerationPipeline:
             if context == "none"
             else self._resolve_dependencies(parsed_class, java_project_path, max_depth)
         )
+        if context == "random" and dependencies:
+            dependencies = choose_unrelated(
+                parsed_class,
+                dependencies,
+                self._project_types(java_project_path),
+                limit=max_dependencies,
+                seed=context_seed,
+            )
         timings["retrieval_ms"] = _elapsed_ms(t0)
 
         rag_context: str | None = None
@@ -237,6 +256,17 @@ class GenerationPipeline:
             resolver.resolve_class_dependencies(parsed_class, max_depth=max_depth),
         )
 
+    def _project_types(self, project_path: str) -> list[ParsedJavaClass]:
+        """Parse the main sources of a project once."""
+        if project_path not in self._projects:
+            from rag.retriever import JavaFileRetriever
+
+            files = JavaFileRetriever(project_path).get_all_java_files()
+            main = [f for f in files if "/src/test/" not in Path(f).as_posix()]
+            parsed = [self._parse(file_path) for file_path in main]
+            self._projects[project_path] = [p for p in parsed if p and p.name != "Unknown"]
+        return self._projects[project_path]
+
     def _retrieve_rag(
         self, parsed_class: ParsedJavaClass, project_path: str, rag_config: RAGConfig
     ) -> RAGResult:
@@ -286,6 +316,7 @@ def generate_test_for_file(
     llm_client: Any = None,
     rag_pipeline: Any = None,
     context: ContextArm = DEFAULT_CONTEXT,
+    context_seed: int = 0,
 ) -> GenerationResult:
     """Generate a unit test for one Java file.
 
@@ -307,8 +338,10 @@ def generate_test_for_file(
         resolver: Optional object with ``resolve_class_dependencies(parsed, max_depth)``.
         llm_client: Optional object with ``generate_test(code, context)``.
         rag_pipeline: Optional object with ``retrieve(parsed_class, project_path)``.
-        context: Project context in the prompt: ``ast`` (dependency declarations) or
-            ``none`` (nothing from other project files).
+        context: Project context in the prompt: ``ast`` (dependency declarations),
+            ``random`` (unrelated declarations of the same length) or ``none``
+            (nothing from other project files).
+        context_seed: Changes which declarations the random context draws.
     """
     _ = feedback_config
     return GenerationPipeline(
@@ -329,4 +362,5 @@ def generate_test_for_file(
         max_depth=max_depth,
         add_missing_package=add_missing_package,
         context=context,
+        context_seed=context_seed,
     )
