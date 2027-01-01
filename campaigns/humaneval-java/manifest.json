@@ -1,0 +1,663 @@
+{
+  "manifest_version": 1,
+  "project_root": "datasets/humaneval-java",
+  "dataset": [
+    {
+      "id": "id_0",
+      "java_file": "src/main/java/original/HasCloseElements.java"
+    },
+    {
+      "id": "id_1",
+      "java_file": "src/main/java/original/SeparateParenGroups.java"
+    },
+    {
+      "id": "id_2",
+      "java_file": "src/main/java/original/TruncateNumber.java"
+    },
+    {
+      "id": "id_3",
+      "java_file": "src/main/java/original/BelowZero.java"
+    },
+    {
+      "id": "id_4",
+      "java_file": "src/main/java/original/MeanAbsoluteDeviation.java"
+    },
+    {
+      "id": "id_5",
+      "java_file": "src/main/java/original/Intersperse.java"
+    },
+    {
+      "id": "id_6",
+      "java_file": "src/main/java/original/ParseNestedParens.java"
+    },
+    {
+      "id": "id_7",
+      "java_file": "src/main/java/original/FilterBySubstring.java"
+    },
+    {
+      "id": "id_8",
+      "java_file": "src/main/java/original/SumProduct.java"
+    },
+    {
+      "id": "id_9",
+      "java_file": "src/main/java/original/RollingMax.java"
+    },
+    {
+      "id": "id_10",
+      "java_file": "src/main/java/original/MakePalindrome.java"
+    },
+    {
+      "id": "id_11",
+      "java_file": "src/main/java/original/StringXor.java"
+    },
+    {
+      "id": "id_12",
+      "java_file": "src/main/java/original/Longest.java"
+    },
+    {
+      "id": "id_13",
+      "java_file": "src/main/java/original/GreatestCommonDivisor.java"
+    },
+    {
+      "id": "id_14",
+      "java_file": "src/main/java/original/AllPrefixes.java"
+    },
+    {
+      "id": "id_15",
+      "java_file": "src/main/java/original/StringSequence.java"
+    },
+    {
+      "id": "id_16",
+      "java_file": "src/main/java/original/CountDistinctCharacters.java"
+    },
+    {
+      "id": "id_17",
+      "java_file": "src/main/java/original/ParseMusic.java"
+    },
+    {
+      "id": "id_18",
+      "java_file": "src/main/java/original/HowManyTimes.java"
+    },
+    {
+      "id": "id_19",
+      "java_file": "src/main/java/original/SortNumbers.java"
+    },
+    {
+      "id": "id_20",
+      "java_file": "src/main/java/original/FindClosestElements.java"
+    },
+    {
+      "id": "id_21",
+      "java_file": "src/main/java/original/RescaleToUnit.java"
+    },
+    {
+      "id": "id_22",
+      "java_file": "src/main/java/original/FilterIntegers.java"
+    },
+    {
+      "id": "id_23",
+      "java_file": "src/main/java/original/Strlen.java"
+    },
+    {
+      "id": "id_24",
+      "java_file": "src/main/java/original/LargestDivisor.java"
+    },
+    {
+      "id": "id_25",
+      "java_file": "src/main/java/original/Factorize.java"
+    },
+    {
+      "id": "id_26",
+      "java_file": "src/main/java/original/RemoveDuplicates.java"
+    },
+    {
+      "id": "id_27",
+      "java_file": "src/main/java/original/FlipCase.java"
+    },
+    {
+      "id": "id_28",
+      "java_file": "src/main/java/original/Concatenate.java"
+    },
+    {
+      "id": "id_29",
+      "java_file": "src/main/java/original/FilterByPrefix.java"
+    },
+    {
+      "id": "id_30",
+      "java_file": "src/main/java/original/GetPositive.java"
+    },
+    {
+      "id": "id_33",
+      "java_file": "src/main/java/original/SortThird.java"
+    },
+    {
+      "id": "id_34",
+      "java_file": "src/main/java/original/Unique.java"
+    },
+    {
+      "id": "id_35",
+      "java_file": "src/main/java/original/MaxElement.java"
+    },
+    {
+      "id": "id_36",
+      "java_file": "src/main/java/original/FizzBuzz.java"
+    },
+    {
+      "id": "id_37",
+      "java_file": "src/main/java/original/SortEven.java"
+    },
+    {
+      "id": "id_39",
+      "java_file": "src/main/java/original/PrimeFib.java"
+    },
+    {
+      "id": "id_40",
+      "java_file": "src/main/java/original/TriplesSumToZero.java"
+    },
+    {
+      "id": "id_41",
+      "java_file": "src/main/java/original/CarRaceCollision.java"
+    },
+    {
+      "id": "id_42",
+      "java_file": "src/main/java/original/IncrList.java"
+    },
+    {
+      "id": "id_43",
+      "java_file": "src/main/java/original/PairsSumToZero.java"
+    },
+    {
+      "id": "id_44",
+      "java_file": "src/main/java/original/ChangeBase.java"
+    },
+    {
+      "id": "id_45",
+      "java_file": "src/main/java/original/TriangleArea.java"
+    },
+    {
+      "id": "id_46",
+      "java_file": "src/main/java/original/Fib4.java"
+    },
+    {
+      "id": "id_47",
+      "java_file": "src/main/java/original/Median.java"
+    },
+    {
+      "id": "id_48",
+      "java_file": "src/main/java/original/IsPalindrome.java"
+    },
+    {
+      "id": "id_49",
+      "java_file": "src/main/java/original/Modp.java"
+    },
+    {
+      "id": "id_51",
+      "java_file": "src/main/java/original/RemoveVowels.java"
+    },
+    {
+      "id": "id_52",
+      "java_file": "src/main/java/original/BelowThreshold.java"
+    },
+    {
+      "id": "id_53",
+      "java_file": "src/main/java/original/Add.java"
+    },
+    {
+      "id": "id_54",
+      "java_file": "src/main/java/original/SameChars.java"
+    },
+    {
+      "id": "id_55",
+      "java_file": "src/main/java/original/Fib.java"
+    },
+    {
+      "id": "id_56",
+      "java_file": "src/main/java/original/CorrectBracketing.java"
+    },
+    {
+      "id": "id_57",
+      "java_file": "src/main/java/original/Monotonic.java"
+    },
+    {
+      "id": "id_58",
+      "java_file": "src/main/java/original/Common.java"
+    },
+    {
+      "id": "id_59",
+      "java_file": "src/main/java/original/LargestPrimeFactor.java"
+    },
+    {
+      "id": "id_60",
+      "java_file": "src/main/java/original/SumToN.java"
+    },
+    {
+      "id": "id_61",
+      "java_file": "src/main/java/original/CorrectBracketing1.java"
+    },
+    {
+      "id": "id_62",
+      "java_file": "src/main/java/original/Derivative.java"
+    },
+    {
+      "id": "id_63",
+      "java_file": "src/main/java/original/Fibfib.java"
+    },
+    {
+      "id": "id_64",
+      "java_file": "src/main/java/original/VowelsCount.java"
+    },
+    {
+      "id": "id_65",
+      "java_file": "src/main/java/original/CircularShift.java"
+    },
+    {
+      "id": "id_66",
+      "java_file": "src/main/java/original/Digitsum.java"
+    },
+    {
+      "id": "id_67",
+      "java_file": "src/main/java/original/FruitDistribution.java"
+    },
+    {
+      "id": "id_68",
+      "java_file": "src/main/java/original/Pluck.java"
+    },
+    {
+      "id": "id_69",
+      "java_file": "src/main/java/original/Search.java"
+    },
+    {
+      "id": "id_70",
+      "java_file": "src/main/java/original/StrangeSortList.java"
+    },
+    {
+      "id": "id_71",
+      "java_file": "src/main/java/original/TriangleArea1.java"
+    },
+    {
+      "id": "id_72",
+      "java_file": "src/main/java/original/WillItFly.java"
+    },
+    {
+      "id": "id_73",
+      "java_file": "src/main/java/original/SmallestChange.java"
+    },
+    {
+      "id": "id_74",
+      "java_file": "src/main/java/original/TotalMatch.java"
+    },
+    {
+      "id": "id_75",
+      "java_file": "src/main/java/original/IsMultiplyPrime.java"
+    },
+    {
+      "id": "id_76",
+      "java_file": "src/main/java/original/IsSimplePower.java"
+    },
+    {
+      "id": "id_77",
+      "java_file": "src/main/java/original/Iscube.java"
+    },
+    {
+      "id": "id_78",
+      "java_file": "src/main/java/original/HexKey.java"
+    },
+    {
+      "id": "id_79",
+      "java_file": "src/main/java/original/DecimalToBinary.java"
+    },
+    {
+      "id": "id_80",
+      "java_file": "src/main/java/original/IsHappy.java"
+    },
+    {
+      "id": "id_81",
+      "java_file": "src/main/java/original/NumericalLetterGrade.java"
+    },
+    {
+      "id": "id_82",
+      "java_file": "src/main/java/original/PrimeLength.java"
+    },
+    {
+      "id": "id_83",
+      "java_file": "src/main/java/original/StartsOneEnds.java"
+    },
+    {
+      "id": "id_84",
+      "java_file": "src/main/java/original/Solve1.java"
+    },
+    {
+      "id": "id_85",
+      "java_file": "src/main/java/original/Add1.java"
+    },
+    {
+      "id": "id_86",
+      "java_file": "src/main/java/original/AntiShuffle.java"
+    },
+    {
+      "id": "id_87",
+      "java_file": "src/main/java/original/GetRow.java"
+    },
+    {
+      "id": "id_88",
+      "java_file": "src/main/java/original/SortArray1.java"
+    },
+    {
+      "id": "id_89",
+      "java_file": "src/main/java/original/Encrypt.java"
+    },
+    {
+      "id": "id_90",
+      "java_file": "src/main/java/original/NextSmallest.java"
+    },
+    {
+      "id": "id_91",
+      "java_file": "src/main/java/original/IsBored.java"
+    },
+    {
+      "id": "id_92",
+      "java_file": "src/main/java/original/AnyInt.java"
+    },
+    {
+      "id": "id_93",
+      "java_file": "src/main/java/original/Encode.java"
+    },
+    {
+      "id": "id_94",
+      "java_file": "src/main/java/original/Skjkasdkd.java"
+    },
+    {
+      "id": "id_95",
+      "java_file": "src/main/java/original/CheckDictCase.java"
+    },
+    {
+      "id": "id_96",
+      "java_file": "src/main/java/original/CountUpTo.java"
+    },
+    {
+      "id": "id_97",
+      "java_file": "src/main/java/original/Multiply.java"
+    },
+    {
+      "id": "id_98",
+      "java_file": "src/main/java/original/CountUpper.java"
+    },
+    {
+      "id": "id_99",
+      "java_file": "src/main/java/original/ClosestInteger.java"
+    },
+    {
+      "id": "id_100",
+      "java_file": "src/main/java/original/MakeAPile.java"
+    },
+    {
+      "id": "id_101",
+      "java_file": "src/main/java/original/WordsString.java"
+    },
+    {
+      "id": "id_102",
+      "java_file": "src/main/java/original/ChooseNum.java"
+    },
+    {
+      "id": "id_103",
+      "java_file": "src/main/java/original/RoundedAvg.java"
+    },
+    {
+      "id": "id_104",
+      "java_file": "src/main/java/original/UniqueDigits.java"
+    },
+    {
+      "id": "id_105",
+      "java_file": "src/main/java/original/ByLength.java"
+    },
+    {
+      "id": "id_106",
+      "java_file": "src/main/java/original/F.java"
+    },
+    {
+      "id": "id_107",
+      "java_file": "src/main/java/original/EvenOddPalindrome.java"
+    },
+    {
+      "id": "id_108",
+      "java_file": "src/main/java/original/CountNums.java"
+    },
+    {
+      "id": "id_109",
+      "java_file": "src/main/java/original/MoveOneBall.java"
+    },
+    {
+      "id": "id_110",
+      "java_file": "src/main/java/original/Exchange.java"
+    },
+    {
+      "id": "id_111",
+      "java_file": "src/main/java/original/Histogram.java"
+    },
+    {
+      "id": "id_112",
+      "java_file": "src/main/java/original/ReverseDelete.java"
+    },
+    {
+      "id": "id_113",
+      "java_file": "src/main/java/original/OddCount.java"
+    },
+    {
+      "id": "id_114",
+      "java_file": "src/main/java/original/Minsubarraysum.java"
+    },
+    {
+      "id": "id_115",
+      "java_file": "src/main/java/original/MaxFill.java"
+    },
+    {
+      "id": "id_116",
+      "java_file": "src/main/java/original/SortArray.java"
+    },
+    {
+      "id": "id_117",
+      "java_file": "src/main/java/original/SelectWords.java"
+    },
+    {
+      "id": "id_118",
+      "java_file": "src/main/java/original/GetClosestVowel.java"
+    },
+    {
+      "id": "id_119",
+      "java_file": "src/main/java/original/MatchParens.java"
+    },
+    {
+      "id": "id_120",
+      "java_file": "src/main/java/original/Maximum1.java"
+    },
+    {
+      "id": "id_121",
+      "java_file": "src/main/java/original/Solution.java"
+    },
+    {
+      "id": "id_122",
+      "java_file": "src/main/java/original/AddElements.java"
+    },
+    {
+      "id": "id_123",
+      "java_file": "src/main/java/original/GetOddCollatz.java"
+    },
+    {
+      "id": "id_124",
+      "java_file": "src/main/java/original/ValidDate.java"
+    },
+    {
+      "id": "id_125",
+      "java_file": "src/main/java/original/SplitWords.java"
+    },
+    {
+      "id": "id_126",
+      "java_file": "src/main/java/original/IsSorted.java"
+    },
+    {
+      "id": "id_127",
+      "java_file": "src/main/java/original/Intersection.java"
+    },
+    {
+      "id": "id_128",
+      "java_file": "src/main/java/original/ProdSigns.java"
+    },
+    {
+      "id": "id_129",
+      "java_file": "src/main/java/original/Minpath.java"
+    },
+    {
+      "id": "id_130",
+      "java_file": "src/main/java/original/Tri.java"
+    },
+    {
+      "id": "id_131",
+      "java_file": "src/main/java/original/Digits.java"
+    },
+    {
+      "id": "id_132",
+      "java_file": "src/main/java/original/IsNested.java"
+    },
+    {
+      "id": "id_133",
+      "java_file": "src/main/java/original/SumSquares.java"
+    },
+    {
+      "id": "id_134",
+      "java_file": "src/main/java/original/CheckIfLastCharIsALetter.java"
+    },
+    {
+      "id": "id_135",
+      "java_file": "src/main/java/original/CanArrange.java"
+    },
+    {
+      "id": "id_136",
+      "java_file": "src/main/java/original/LargestSmallestIntegers.java"
+    },
+    {
+      "id": "id_137",
+      "java_file": "src/main/java/original/CompareOne.java"
+    },
+    {
+      "id": "id_138",
+      "java_file": "src/main/java/original/IsEqualToSumEven.java"
+    },
+    {
+      "id": "id_139",
+      "java_file": "src/main/java/original/SpecialFactorial.java"
+    },
+    {
+      "id": "id_140",
+      "java_file": "src/main/java/original/FixSpaces.java"
+    },
+    {
+      "id": "id_141",
+      "java_file": "src/main/java/original/FileNameCheck.java"
+    },
+    {
+      "id": "id_142",
+      "java_file": "src/main/java/original/SumSquares1.java"
+    },
+    {
+      "id": "id_143",
+      "java_file": "src/main/java/original/WordsInSentence.java"
+    },
+    {
+      "id": "id_144",
+      "java_file": "src/main/java/original/Simplify.java"
+    },
+    {
+      "id": "id_145",
+      "java_file": "src/main/java/original/OrderByPoints.java"
+    },
+    {
+      "id": "id_146",
+      "java_file": "src/main/java/original/Specialfilter.java"
+    },
+    {
+      "id": "id_147",
+      "java_file": "src/main/java/original/GetMaxTriples.java"
+    },
+    {
+      "id": "id_148",
+      "java_file": "src/main/java/original/Bf.java"
+    },
+    {
+      "id": "id_149",
+      "java_file": "src/main/java/original/SortedListSum.java"
+    },
+    {
+      "id": "id_150",
+      "java_file": "src/main/java/original/XOrY.java"
+    },
+    {
+      "id": "id_151",
+      "java_file": "src/main/java/original/DoubleTheDifference.java"
+    },
+    {
+      "id": "id_152",
+      "java_file": "src/main/java/original/Compare.java"
+    },
+    {
+      "id": "id_153",
+      "java_file": "src/main/java/original/StrongestExtension.java"
+    },
+    {
+      "id": "id_154",
+      "java_file": "src/main/java/original/CycpatternCheck.java"
+    },
+    {
+      "id": "id_155",
+      "java_file": "src/main/java/original/EvenOddCount.java"
+    },
+    {
+      "id": "id_156",
+      "java_file": "src/main/java/original/IntToMiniRoman.java"
+    },
+    {
+      "id": "id_157",
+      "java_file": "src/main/java/original/RightAngleTriangle.java"
+    },
+    {
+      "id": "id_158",
+      "java_file": "src/main/java/original/FindMax.java"
+    },
+    {
+      "id": "id_159",
+      "java_file": "src/main/java/original/Eat.java"
+    },
+    {
+      "id": "id_161",
+      "java_file": "src/main/java/original/Solve.java"
+    },
+    {
+      "id": "id_162",
+      "java_file": "src/main/java/original/StringToMd5.java"
+    },
+    {
+      "id": "id_163",
+      "java_file": "src/main/java/original/GenerateIntegers.java"
+    }
+  ],
+  "matrix": {
+    "providers": [
+      {
+        "name": "nvidia",
+        "model": "meta/llama-3.3-70b-instruct"
+      }
+    ]
+  },
+  "run": {
+    "trials": 1,
+    "seed": 42,
+    "max_dependencies": 1,
+    "timeout_seconds": 300
+  },
+  "evaluation": {
+    "compile_cmd": "mvn -B -q test-compile",
+    "test_cmd": "mvn -B test",
+    "coverage_cmd": "mvn -B -q test jacoco:report",
+    "pit_cmd": "mvn -B -q test-compile org.pitest:pitest-maven:mutationCoverage",
+    "run_pit": true
+  }
+}
