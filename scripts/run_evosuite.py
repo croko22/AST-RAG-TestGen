@@ -95,6 +95,8 @@ MAX_JOBS = 6
 GENERATION_MARGIN = 600  # On top of the search budget.
 RUN_TIMEOUT = 300
 MUTATION_TIMEOUT = 900
+# Windows exit codes of a process that a shutdown, logoff or Ctrl+C stopped.
+STOPPED = {0x40010004, 0xC000013A, 0xC0000142, 0xC000026B}
 JAVA_OPTIONS = ["-Djdk.attach.allowAttachSelf=true", "-Djava.awt.headless=true"]
 
 COLUMNS = [
@@ -247,7 +249,7 @@ def run_tree(command: list[str], cwd: Path, log: Path, timeout: int, env=None) -
             start_new_session=True,
         )
         try:
-            return process.wait(timeout)
+            code = process.wait(timeout)
         except BaseException:
             if os.name == "nt":
                 subprocess.run(
@@ -258,6 +260,10 @@ def run_tree(command: list[str], cwd: Path, log: Path, timeout: int, env=None) -
                     os.killpg(process.pid, signal.SIGKILL)
             process.wait()
             raise
+    if code in STOPPED:
+        # What it left behind says nothing about the class, so nothing is saved.
+        raise RuntimeError(f"{command[0]} was stopped from outside (exit code {code:#x})")
+    return code
 
 
 def generate_command(java: Path, jar: Path, subject: Subject, seed: int, budget: int) -> list[str]:

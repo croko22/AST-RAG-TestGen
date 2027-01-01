@@ -209,3 +209,25 @@ def test_classes_newer_than_java_11_are_left_out_of_a_copy(tmp_path):
     assert Path(copy).parent == tmp_path / "copies"
     assert same == old
     assert Path(new).read_bytes() == before
+
+
+@pytest.mark.parametrize("code", [0x40010004, 0xC000013A, 0xC000026B])
+def test_a_process_stopped_by_windows_leaves_no_result(tmp_path, monkeypatch, code):
+    subject = make_subject(tmp_path)
+    tools = {"java_home": tmp_path, "evosuite": tmp_path / "es.jar"}
+
+    class Stopped:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def wait(self, timeout=None):
+            return code
+
+    monkeypatch.setattr(evo.subprocess, "Popen", Stopped)
+
+    with pytest.raises(RuntimeError, match="stopped"):
+        evo.run_one(subject, 1, 150, tmp_path, tools)
+
+    folder = evo.run_folder(tmp_path, subject, 1, 150)
+    assert not (folder / "generation.json").exists()
+    assert not (folder / "result.json").exists()
