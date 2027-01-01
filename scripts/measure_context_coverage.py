@@ -37,7 +37,7 @@ from rag.retriever import DependencyResolver, JavaFileRetriever
 
 PER_TEST_CSV = REPO_ROOT / "docs" / "benchmarks" / "compile-rate" / "per-test.csv"
 # Value used in the published benchmark runs.
-MAX_DEPENDENCIES = 5
+MAX_DEPENDENCIES = 10
 FIELDS = [
     "classes",
     "classes_using_project_types",
