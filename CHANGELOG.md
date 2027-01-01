@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `scripts/measure_compile_rate.py`: 196 of 829 saved tests compile (23.6%). The 98.0% reported
   before is the share of runs where the model returned a file
 - Add `scripts/measure_context_coverage.py`, which shows how much project context reaches the prompt
+- Add `scripts/measure_free_repair.py`, which repairs the saved tests with fixed rules and no model calls:
+  format, missing imports, and removal of the test methods with errors
+- Add `scripts/classify_compile_errors.py`, which checks whether the June 2026 prompt contained the
+  declaration behind each remaining compile error. Nobody has checked its verdicts by hand yet
 - Add the 2027 research plan
 - Add `scripts/context_experiment.py`, which compares no context, the June 2026 context and the current one
 - Use only the hosts in `OPENROUTER_PROVIDER_ORDER`, which was read and then ignored, and report
