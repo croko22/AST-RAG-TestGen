@@ -102,3 +102,6 @@ benchmark_run.log
 
 # Prompts are rebuilt by scripts/context_experiment.py; classes.csv keeps their hashes
 docs/benchmarks/context-before-after/prompts/
+
+# Checkpoints of stopped measurement runs
+*.partial.jsonl

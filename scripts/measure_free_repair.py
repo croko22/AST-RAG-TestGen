@@ -8,12 +8,16 @@ JUnit, JaCoCo and PIT, as in scripts/measure_effectiveness.py.
 Run scripts/measure_compile_rate.py first: this script only reads its workdir.
 
     python scripts/measure_free_repair.py --workdir /tmp/compile-rate --jobs 8
+
+Each result is saved at once in per-test.partial.jsonl: run the same command again to
+continue a stopped run.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -218,7 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workdir", type=Path, required=True, help="Folder of the compile run.")
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR, help="Folder for the CSV files.")
-    parser.add_argument("--sources", type=Path, help="Keep the repaired tests in this folder.")
+    parser.add_argument(
+        "--sources", type=Path, help="Folder of the repaired tests (default: in the workdir)."
+    )
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--project", help="Measure only this project.")
     parser.add_argument("--no-run", action="store_true", help="Compile, but do not run the tests.")
@@ -240,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="free_repair_", ignore_cleanup_errors=True) as folder:
         compiler = Compiler(workdir, Path(folder), args.jobs)
         step, done, left = repair(rows, codes, packages, types, compiler)
-        changed = Path(folder) / "sources" if args.sources is None else args.sources.resolve()
+        changed = (args.sources or workdir / "free-repair-sources").resolve()
         jobs = []
         for index, row in enumerate(rows):
             row["step"] = step.get(index, "never")
@@ -248,13 +254,16 @@ def main(argv: list[str] | None = None) -> int:
             row["tests_kept"] = count_tests(done[index]) if index in done else 0
             row["errors_after_imports"] = len(left.get(index, []))
             if index in done:
-                target = changed / str(index) / Path(row["test"]).name
+                # A new repair gets a new path, so a saved result is never reused for it.
+                digest = hashlib.sha1(done[index].encode()).hexdigest()[:8]
+                target = changed / f"{index}-{digest}" / Path(row["test"]).name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(done[index], encoding="utf-8", newline="\n")
                 # measure() joins this to the repository root: an absolute path replaces it.
                 jobs.append((index, {"project": row["project"], "test": str(target)}))
+        partial = args.output / "per-test.partial.jsonl"
         if not args.no_run:
-            run_tests(rows, jobs, workdir, args.jobs, not args.no_mutation)
+            run_tests(rows, jobs, workdir, args.jobs, not args.no_mutation, partial)
     effectiveness.write_csv(args.output / "per-test.csv", rows)
     effectiveness.write_csv(
         args.output / "errors.csv",
@@ -267,26 +276,31 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_run:
         table = summarize(rows)
         effectiveness.write_csv(args.output / "summary.csv", table)
+        partial.unlink(missing_ok=True)
         print(json.dumps(table, indent=1))
     return 0
 
 
-def run_tests(rows: list[dict], jobs: list, workdir: Path, workers: int, mutate: bool) -> None:
+def run_tests(
+    rows: list[dict], jobs: list, workdir: Path, workers: int, mutate: bool, partial: Path
+) -> None:
     """Run each repaired test alone and add its results to its row."""
     effectiveness.RUN_TIMEOUT = RUN_TIMEOUT
     tools = effectiveness.fetch_tools(workdir / "effectiveness-tools")
     for project in {job["project"] for _, job in jobs}:
         classpath = effectiveness.library_classpath(workdir, project)
         effectiveness.junit_launcher(classpath, tools["pitest"].parent)
-    fields = ["class", "tests", "passed", "line_pct", "branch_pct", "mutants", "killed"]
-    fields += ["first_failure", "problem"]
+    fields = ["class", *effectiveness.MEASURED, "timed_out", "first_failure", "problem"]
     for row in rows:
         row.update(dict.fromkeys(fields, ""))
-    with ThreadPoolExecutor(workers) as pool:
-        results = pool.map(lambda j: effectiveness.measure(j[1], workdir, tools, mutate), jobs)
-        for count, ((index, _), result) in enumerate(zip(jobs, results, strict=True), 1):
-            rows[index].update({name: result[name] for name in fields})
-            print(f"{count}/{len(jobs)} {result['class']} {result['problem']}", file=sys.stderr)
+    results = effectiveness.run_all(
+        lambda test, patient=False: effectiveness.measure(test, workdir, tools, mutate, patient),
+        [job for _, job in jobs],
+        workers,
+        partial,
+    )
+    for (index, _), result in zip(jobs, results, strict=True):
+        rows[index].update({name: result[name] for name in fields})
 
 
 if __name__ == "__main__":

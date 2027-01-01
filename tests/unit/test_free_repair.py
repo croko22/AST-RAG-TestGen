@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from core.free_repair import (
     CompileError,
     TypeIndex,
@@ -9,6 +11,7 @@ from core.free_repair import (
     count_tests,
     remove_broken_tests,
 )
+from scripts import measure_free_repair as free_repair_script
 
 INDEX = TypeIndex(
     project={"Foo": {"org.acme.Foo"}, "Node": {"org.acme.a.Node", "org.acme.b.Node"}},
@@ -107,3 +110,30 @@ def test_non_ascii_text_keeps_the_positions():
     code = TWO_TESTS.replace("has a", "añadió 日本")
     assert "good" in remove_broken_tests(code, [11])
     assert "bad" not in remove_broken_tests(code, [11])
+
+
+def test_a_stopped_run_keeps_its_results_and_measures_only_the_rest(tmp_path, monkeypatch):
+    effectiveness = free_repair_script.effectiveness
+    monkeypatch.setattr(effectiveness, "RUN_TIMEOUT", effectiveness.RUN_TIMEOUT)
+    monkeypatch.setattr(effectiveness, "fetch_tools", lambda folder: {"pitest": folder / "p.jar"})
+    monkeypatch.setattr(effectiveness, "library_classpath", lambda *args: "")
+    monkeypatch.setattr(effectiveness, "junit_launcher", lambda *args: None)
+    measured = []
+
+    def measure(test, *args):
+        if test["test"] == "B" and "B" not in measured:
+            measured.append("B")
+            raise RuntimeError("stopped")
+        measured.append(test["test"])
+        record = effectiveness._empty_record(test["project"], test["test"])
+        return record | {"class": test["test"], "tests": 1, "passed": 1}
+
+    monkeypatch.setattr(effectiveness, "measure", measure)
+    jobs = [(i, {"project": "p", "test": name}) for i, name in enumerate("AB")]
+    partial = tmp_path / "partial.jsonl"
+    with pytest.raises(RuntimeError):
+        free_repair_script.run_tests([{}, {}], jobs, tmp_path, 1, False, partial)
+    rows = [{}, {}]
+    free_repair_script.run_tests(rows, jobs, tmp_path, 1, False, partial)
+    assert measured == ["A", "B", "B"]
+    assert [row["passed"] for row in rows] == [1, 1]
