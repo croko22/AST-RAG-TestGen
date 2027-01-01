@@ -261,3 +261,21 @@ def test_anthropic_and_gemini_replies_are_described():
     assert (a["input_tokens"], a["output_tokens"], a["finish_reason"]) == (3, 4, "max_tokens")
     assert (g["input_tokens"], g["output_tokens"], g["finish_reason"]) == (5, None, "MAX_TOKENS")
     assert (g["model"], g["host"], g["reply"]) == ("gemini-x", None, "partial")
+
+
+# The steps in docs/benchmarks/context-arms/README.md, "Evaluate again without paying".
+def test_corrected_commands_can_reuse_the_saved_replies(provider, project, evaluations, tmp_path):
+    out = tmp_path / "out"
+    first = _run(project, out)
+    manifest = _manifest(project)
+    manifest.evaluation.test_cmd = "mvn test -Pfixed"
+    with pytest.raises(ResumeMismatchError, match="evaluation"):
+        execute_runs(plan_runs(manifest), out, eval_config=manifest.evaluation)
+    for run in first:
+        (out / run.run_id / "result.json").rename(out / run.run_id / "result.before-fix.json")
+
+    second = execute_runs(plan_runs(manifest), out, eval_config=manifest.evaluation)
+
+    assert provider.requests == 2
+    assert len(evaluations) == 4
+    assert [r.calls for r in second] == [r.calls for r in first]
