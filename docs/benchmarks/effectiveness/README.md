@@ -55,10 +55,10 @@ The two groups that are not random overlap in the three ice4j classes. The rando
 
 **Rule.** The script applies these steps, and no value is edited by hand:
 
-1. A test that times out, or has a mutant that times out, runs again alone, and PIT then waits 30 seconds more than normal instead of 4. The second result is published.
+1. A test that times out, or has a mutant that times out, runs again alone, PIT then waits 30 seconds more than normal instead of 4, and the Kotest scan is off. The second result is published.
 2. If a value still differs from the published file, the test runs five more times in the same way. The most common result is published, and `per-test.repeats.csv` or `human.repeats.csv` lists all the values. There is no such file now, because nothing differed at this step.
 
-All 15 ice4j human tests were measured again with two jobs and these rules, and `human.csv` has those values. The other 275 come from the first run. Their `timed_out` column is empty because that run did not record it. 47 of them were measured again, without any change.
+All 15 ice4j human tests were measured again with these rules, and `human.csv` has those values. Their kills are the same as in the check with 2 jobs. This lowers the human mutation score from 70.2% to 69.8%. The other 275 come from the first run. Their `timed_out` column is empty because that run did not record it. 47 of them were measured again, without any change.
 
 ## Human tests
 

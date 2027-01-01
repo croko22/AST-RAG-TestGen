@@ -66,6 +66,11 @@ REPEATS = 5
 # Milliseconds that PIT adds to the normal time of a test before it stops a mutant. The
 # default, 4000, is too short for a test that starts slowly on a busy computer.
 PATIENT_MUTANT_TIMEOUT = 30000
+# The ice4j libraries include Kotest, which scans the whole classpath for its settings at
+# each test start. No measured test uses Kotest.
+NO_KOTEST_SCAN = ",".join(
+    f"-Dkotest.framework.classpath.scanning.{name}.disable=true" for name in ("config", "autoscan")
+)
 METRICS = ("line_pct", "branch_pct", "method_pct")
 # The columns that decide whether two runs of a test agree.
 MEASURED = ("tests", "passed", *METRICS, "mutants", "killed")
@@ -311,7 +316,11 @@ def _pit(
         + ["--reportDir", str(run / "pit"), "--targetClasses", targets]
         + ["--targetTests", test, "--sourceDirs", str(run), "--outputFormats", "XML"]
         + ["--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"]
-        + (["--timeoutConst", str(PATIENT_MUTANT_TIMEOUT)] if patient else [])
+        + (
+            ["--timeoutConst", str(PATIENT_MUTANT_TIMEOUT), "--jvmArgs", NO_KOTEST_SCAN]
+            if patient
+            else []
+        )
     )
 
 
