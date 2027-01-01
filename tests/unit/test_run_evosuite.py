@@ -231,3 +231,19 @@ def test_a_process_stopped_by_windows_leaves_no_result(tmp_path, monkeypatch, co
     folder = evo.run_folder(tmp_path, subject, 1, 150)
     assert not (folder / "generation.json").exists()
     assert not (folder / "result.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("log", "reason"),
+    [
+        ("Total number of test goals for DYNAMOSA: 0\n* Generated 0 tests", "no_test_goals"),
+        (
+            "goals for DYNAMOSA: 9\nERROR JUnitAnalyzer - Issue in scaffolding of the test suite: "
+            "Could not initialize class a.B\n",
+            "scaffolding_failed: Could not initialize class a.B",
+        ),
+        ("goals for DYNAMOSA: 9\n* Generated 0 tests", "no_tests_generated"),
+    ],
+)
+def test_an_empty_suite_gets_its_cause_from_the_log(log, reason):
+    assert evo.empty_suite_reason(log) == reason

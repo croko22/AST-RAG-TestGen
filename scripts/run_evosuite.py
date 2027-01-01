@@ -313,6 +313,14 @@ def suite_problem(suite: Path) -> str:
     return ""
 
 
+def empty_suite_reason(log: str) -> str:
+    """Say why the suite that EvoSuite wrote has no test."""
+    if re.search(r"test goals for \w+: 0\b", log):
+        return "no_test_goals"
+    found = re.search(r"Issue in scaffolding of the test suite: (.+)", log)
+    return f"scaffolding_failed: {found[1].strip()[:150]}" if found else "no_tests_generated"
+
+
 def run_folder(workdir: Path, subject: Subject, seed: int, budget: int) -> Path:
     name = f"{subject.dataset}-b{budget}"
     return workdir / "runs" / name / f"seed-{seed}" / subject.project / subject.id
@@ -500,12 +508,16 @@ def run_one(subject: Subject, seed: int, budget: int, workdir: Path, tools: dict
         _save(marker, outcome)
     generation = json.loads(marker.read_text(encoding="utf-8"))
 
+    problem = generation["problem"]
+    if problem == "no_tests_generated":
+        log = (folder / "evosuite.log").read_text(encoding="utf-8", errors="replace")
+        problem = empty_suite_reason(log)
     record = dict.fromkeys(COLUMNS, "")
     record.update(
         {"dataset": subject.dataset, "project": subject.project, "id": subject.id},
         **{"class": subject.class_name, "seed": seed, "budget": budget},
         generation_seconds=generation["seconds"],
-        problem=generation["problem"],
+        problem=problem,
     )
     record.update(class_totals(jacoco_report(subject, folder, None, tools), subject.class_name))
     record["processed"] = "no" if generation["problem"] else "yes"
