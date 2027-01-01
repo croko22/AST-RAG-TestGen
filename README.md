@@ -18,6 +18,7 @@ This is a research prototype. In the June 2026 benchmark, the model returned a f
 - [Compile rate](docs/benchmarks/compile-rate/README.md) and how to reproduce it
 - [Effectiveness](docs/benchmarks/effectiveness/README.md): pass rate, coverage and mutation score of the tests that compile
 - [Project context that reaches the prompt](docs/benchmarks/context-coverage/README.md), a likely cause
+- [Format fixes and missing context](docs/benchmarks/format-fixes-and-context/README.md): two fixes without a model raise the compile rate to 35.8%
 - [Research plan 2027](docs/research/plan-2027.md) and the [roadmap issue](https://github.com/croko22/AST-RAG-TestGen/issues/20)
 
 ### Features
