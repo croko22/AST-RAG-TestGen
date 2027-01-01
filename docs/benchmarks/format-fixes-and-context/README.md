@@ -56,7 +56,7 @@ Within the same project and a similar class size, tests with complete context co
 
 A file can be in several rows. The two rows in bold give the 77 files.
 
-- **The counts are approximate.** The script reads names in the messages of `javac`. An AI system read one error of each of the first 72 files and agreed with the script; nobody has labelled a random sample.
+- **The counts are approximate.** The script reads names in the messages of `javac`. An AI system read one error from each of the 77 files and agreed with the script, but nobody has labelled a random sample by hand.
 - Type mismatches are left out of the 77, so some files that lacked a declaration may be missing.
 - An earlier version gave 79 files. It confused classes nested in the test, and JDK types such as `java.util.function.Predicate`, with project types of the same name.
 
