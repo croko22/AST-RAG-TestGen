@@ -102,3 +102,6 @@ benchmark_run.log
 
 # Prompts are rebuilt by scripts/context_experiment.py; classes.csv keeps their hashes
 docs/benchmarks/context-before-after/prompts/
+
+# HumanEval-Java, prepared by scripts/prepare_humaneval_java.py (third-party sources, no licence)
+datasets/humaneval-java/
