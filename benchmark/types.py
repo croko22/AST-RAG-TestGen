@@ -176,6 +176,8 @@ class RunResult:
     dataset_id: str
     trial: int
     config_snapshot: dict[str, Any] = field(default_factory=dict)
+    calls: list[dict[str, Any]] = field(default_factory=list)  # One per model call
+    reused: bool = False  # Loaded from an earlier invocation
 
     @property
     def context(self) -> str:
@@ -198,6 +200,8 @@ class RunResult:
             "trial": self.trial,
             "context": self.context,
             "config_snapshot": self.config_snapshot,
+            "calls": self.calls,
+            "reused": self.reused,
         }
 
     @classmethod
@@ -213,6 +217,8 @@ class RunResult:
             dataset_id=data.get("dataset_id", "unknown"),
             trial=data.get("trial", 0),
             config_snapshot=data.get("config_snapshot") or {},
+            calls=data.get("calls") or [],
+            reused=data.get("reused", False),
         )
 
 

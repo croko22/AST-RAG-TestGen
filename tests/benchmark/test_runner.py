@@ -297,7 +297,6 @@ def test_execute_with_repair_retries_until_compile_passes(tmp_path, monkeypatch)
         return EvalMetrics(compile_pass=True, test_pass=False)
 
     monkeypatch.setattr(runner, "_execute_generation", fake_generation)
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
     monkeypatch.setattr("benchmark.evaluator.evaluate_run", fake_eval)
 
     metrics, _, latency_ms = runner._execute_with_repair(
@@ -329,7 +328,6 @@ def test_execute_with_repair_stops_when_errors_do_not_change(tmp_path, monkeypat
         )
 
     monkeypatch.setattr(runner, "_execute_generation", fake_generation)
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
     monkeypatch.setattr("benchmark.evaluator.evaluate_run", fake_eval)
 
     metrics, _, _ = runner._execute_with_repair(plan, tmp_path, _eval_config(), max_attempts=5)
@@ -348,7 +346,6 @@ def test_execute_with_repair_without_eval_config_is_single_success(tmp_path, mon
         return str(output_dir), 1, _write_fake_generation(output_dir)
 
     monkeypatch.setattr(runner, "_execute_generation", fake_generation)
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
 
     metrics, _, _ = runner._execute_with_repair(plan, tmp_path, None, max_attempts=3)
 
@@ -375,7 +372,6 @@ def test_reply_without_java_uses_up_one_attempt(tmp_path, monkeypatch, bad_attem
         )
 
     monkeypatch.setattr(runner, "_execute_generation", fake_generation)
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
     monkeypatch.setattr("benchmark.evaluator.evaluate_run", fake_eval)
 
     metrics, _, _ = runner._execute_with_repair(
@@ -391,7 +387,6 @@ def test_run_is_an_error_when_no_reply_has_java(tmp_path, monkeypatch):
         raise GenerationError("The model reply contains no Java class")
 
     monkeypatch.setattr(runner, "_execute_generation", fake_generation)
-    monkeypatch.setattr(runner, "_run_with_timeout", lambda func, timeout, *a, **k: func(*a, **k))
 
     result = runner.execute_run(_repair_plan(tmp_path), tmp_path, eval_config=_eval_config())
 

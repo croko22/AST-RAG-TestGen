@@ -67,6 +67,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             kwargs["top_p"] = self.config.top_p
 
         message = self.client.messages.create(**kwargs)
+        self.last_response = message
 
         content = message.content[0].text if message.content else ""
         return content

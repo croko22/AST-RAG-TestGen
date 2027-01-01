@@ -22,24 +22,13 @@ def write_dry_run(plans: list[RunPlan], output_dir: Path | str) -> dict[str, Any
     ``prompts.csv`` and the totals in ``estimate.json``. Repair attempts count as if all
     of them were used, without the compiler errors they add to the prompt.
     """
-    from orchestration.generator import DEFAULT_LLM_MAX_TOKENS, GenerationPipeline
-    from rag.retriever import DependencyResolver, JavaFileRetriever
+    from orchestration.generator import DEFAULT_LLM_MAX_TOKENS
 
-    # Shared by the runs of a project, because indexing it is the slow part.
-    pipelines: dict[str, GenerationPipeline] = {}
+    pipelines: dict[str, Any] = {}
     root = Path(output_dir)
     rows: list[dict[str, Any]] = []
     for plan in plans:
-        if plan.project_root not in pipelines:
-            resolver = DependencyResolver(JavaFileRetriever(plan.project_root))
-            pipelines[plan.project_root] = GenerationPipeline(resolver=resolver)
-        prompt = pipelines[plan.project_root].prepare_prompt(
-            str(Path(plan.project_root) / plan.java_file),
-            plan.project_root,
-            max_dependencies=plan.max_dependencies,
-            context=plan.context,
-        )
-        system, user = _messages(plan.provider, prompt.code_under_test, prompt.dependency_context)
+        system, user = prompt_messages(plan, pipelines)
         run_dir = root / plan.run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "system_prompt.txt").write_text(system, encoding="utf-8", newline="")
@@ -67,6 +56,26 @@ def write_dry_run(plans: list[RunPlan], output_dir: Path | str) -> dict[str, Any
     estimate = _estimate(rows)
     (root / "estimate.json").write_text(json.dumps(estimate, indent=2) + "\n", encoding="utf-8")
     return estimate
+
+
+def prompt_messages(plan: RunPlan, pipelines: dict[str, Any]) -> tuple[str, str]:
+    """Return the system and user messages a run will send, without calling a model.
+
+    ``pipelines`` is shared by the runs of a project, because indexing it is the slow part.
+    """
+    from orchestration.generator import GenerationPipeline
+    from rag.retriever import DependencyResolver, JavaFileRetriever
+
+    if plan.project_root not in pipelines:
+        resolver = DependencyResolver(JavaFileRetriever(plan.project_root))
+        pipelines[plan.project_root] = GenerationPipeline(resolver=resolver)
+    prompt = pipelines[plan.project_root].prepare_prompt(
+        str(Path(plan.project_root) / plan.java_file),
+        plan.project_root,
+        max_dependencies=plan.max_dependencies,
+        context=plan.context,
+    )
+    return _messages(plan.provider, prompt.code_under_test, prompt.dependency_context)
 
 
 def format_estimate(estimate: dict[str, Any]) -> str:

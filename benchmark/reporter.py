@@ -99,7 +99,7 @@ def _build_summary_json(
     provenance_records: list[ProvenanceRecord] | None = None,
 ) -> dict[str, Any]:
     stats = _compute_statistics(results)
-    rankings = _compute_rankings(results, manifest.scoring)
+    rankings = _compute_rankings(_paired_results(results), manifest.scoring)
 
     findings = preflight_findings or []
     records = provenance_records or []
@@ -108,6 +108,7 @@ def _build_summary_json(
         "generated_at": _utc_iso_z(),
         "statistics": stats,
         "rankings": rankings,
+        "pairs": _compute_pairs(results),
         "scoring_weights": manifest.scoring.weights.model_dump(),
         "diagnostics": _compute_diagnostics(results, findings),
         "preflight": _serialize_preflight(findings),
@@ -267,8 +268,98 @@ def _git_is_dirty(repo_root: Path) -> bool | None:
 
 
 def _is_environment_failure(result: RunResult) -> bool:
-    """The project could not run tests, so the run says nothing about the model."""
-    return result.metrics.failure_type == "environment_failure"
+    """The infrastructure failed, so the run says nothing about the model."""
+    # The thesis report passes its flat records, which hold the type themselves.
+    metrics = getattr(result, "metrics", result)
+    return metrics.failure_type == "environment_failure"
+
+
+def _complete_classes(results: list[RunResult]) -> tuple[set, set]:
+    """Return all classes and those with every run of every arm free of infrastructure errors.
+
+    A class is one dataset entry for one provider and model.
+    """
+    arms: dict[tuple[str, str], set[str]] = {}
+    runs: dict[tuple[str, str, str], set[tuple[str, int]]] = {}
+    for r in results:
+        arms.setdefault((r.provider, r.model), set()).add(r.context)
+        done = runs.setdefault((r.provider, r.model, r.dataset_id), set())
+        if not _is_environment_failure(r):
+            done.add((r.context, r.trial))
+    trials = {(r.provider, r.model, r.dataset_id, r.trial) for r in results}
+    complete = {
+        key
+        for key, done in runs.items()
+        if all(
+            (context, trial) in done
+            for context in arms[key[:2]]
+            for *owner, trial in trials
+            if tuple(owner) == key
+        )
+    }
+    return set(runs), complete
+
+
+def _paired_results(results: list[RunResult]) -> list[RunResult]:
+    """Keep only the runs that compare the arms on the same classes."""
+    if len({r.context for r in results}) < 2:
+        return results
+    _, complete = _complete_classes(results)
+    return [r for r in results if (r.provider, r.model, r.dataset_id) in complete]
+
+
+def _compute_pairs(results: list[RunResult]) -> dict[str, Any] | None:
+    """Compare the arms on the complete classes. ``None`` with a single arm."""
+    if len({r.context for r in results}) < 2:
+        return None
+    classes, complete = _complete_classes(results)
+    groups: dict[tuple[str, str, str], list[RunResult]] = {}
+    for r in _paired_results(results):
+        groups.setdefault((r.provider, r.model, r.context), []).append(r)
+    arms = []
+    for (provider, model, context), runs in groups.items():
+        coverages = [r.metrics.coverage_pct for r in runs if r.metrics.coverage_pct is not None]
+        arms.append(
+            {
+                "provider": provider,
+                "model": model,
+                "context": context,
+                "runs": len(runs),
+                "compile_rate": sum(r.metrics.compile_pass for r in runs) / len(runs),
+                "test_pass_rate": sum(bool(r.metrics.test_pass) for r in runs) / len(runs),
+                "coverage_runs": len(coverages),
+                "avg_coverage_pct": (
+                    round(sum(coverages) / len(coverages), 2) if coverages else None
+                ),
+            }
+        )
+    return {"classes": len(classes), "complete_classes": len(complete), "arms": arms}
+
+
+def _pairs_section(pairs: dict[str, Any] | None) -> list[str]:
+    if not pairs:
+        return []
+    lines = [
+        "## Paired Comparison",
+        "",
+        f"Classes with every arm complete: {pairs['complete_classes']} of {pairs['classes']}. "
+        "Only they are compared here and in the rankings.",
+        "",
+        "| Provider | Model | Context | Runs | Compile | Tests Pass | Avg Cov% (runs) |",
+        "|----------|-------|---------|------|---------|------------|-----------------|",
+    ]
+    for arm in pairs["arms"]:
+        coverage = (
+            "-"
+            if arm["avg_coverage_pct"] is None
+            else f"{arm['avg_coverage_pct']:.1f} ({arm['coverage_runs']})"
+        )
+        lines.append(
+            f"| {arm['provider']} | {arm['model']} | {arm['context']} | {arm['runs']} | "
+            f"{arm['compile_rate']:.1%} | {arm['test_pass_rate']:.1%} | {coverage} |"
+        )
+    lines.append("")
+    return lines
 
 
 def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
@@ -281,6 +372,7 @@ def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
             "timeout_count": 0,
             "error_count": 0,
             "environment_failure_count": 0,
+            "reused_count": 0,
             "avg_latency_ms": 0,
             "avg_coverage_pct": 0.0,
             "avg_branch_coverage_pct": 0.0,
@@ -325,6 +417,7 @@ def _compute_statistics(results: list[RunResult]) -> dict[str, Any]:
         "timeout_count": timeout_count,
         "error_count": error_count,
         "environment_failure_count": environment_failures,
+        "reused_count": sum(1 for r in results if r.reused),
         "avg_latency_ms": int(avg_latency),
         "avg_coverage_pct": round(avg_coverage, 2),
         "avg_branch_coverage_pct": round(avg_branch, 2),
@@ -456,9 +549,11 @@ def _build_markdown_report(
     stats = summary.get("statistics", {})
     summary_lines = [
         f"- **Total Runs:** {stats.get('total_runs', 0)}",
+        f"- **Reused Runs:** {stats.get('reused_count', 0)}",
         f"- **Successful:** {stats.get('success_count', 0)} ({stats.get('success_rate', 0):.1%})",
         f"- **Timeouts:** {stats.get('timeout_count', 0)}",
         f"- **Errors:** {stats.get('error_count', 0)}",
+        f"- **Infrastructure Failures:** {stats.get('environment_failure_count', 0)}",
         f"- **Avg Latency:** {stats.get('avg_latency_ms', 0):,}ms",
         f"- **Avg Coverage:** {stats.get('avg_coverage_pct', 0):.1f}%",
         f"- **Avg Branch Coverage:** {stats.get('avg_branch_coverage_pct', 0):.1f}%",
@@ -494,6 +589,8 @@ def _build_markdown_report(
                 f"{entry['run_count']} |"
             )
         lines.append("")
+
+    lines.extend(_pairs_section(summary.get("pairs")))
 
     rag_section = _build_rag_comparison_section(results)
     if rag_section:
@@ -565,6 +662,8 @@ def _build_rag_comparison_section(results: list[RunResult]) -> list[str]:
     rag_results: list[RunResult] = []
 
     for r in results:
+        if _is_environment_failure(r):
+            continue
         strategy = _get_retrieval_strategy(r)
         if strategy in ("rag", "hybrid"):
             rag_results.append(r)
@@ -670,7 +769,7 @@ def export_thesis_metrics_csv(
 
     entry_stats: dict[tuple[str, str, str], dict[str, Any]] = {}
 
-    for result in results:
+    for result in _paired_results(results):
         if _is_environment_failure(result):
             continue
         key = (result.provider, result.model, result.context)

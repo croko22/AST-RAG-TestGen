@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from benchmark.reporter import _complete_classes, _is_environment_failure, _paired_results
 from benchmark.types import RunResult
 from core.prompt_builder import DEFAULT_CONTEXT
 
@@ -57,6 +58,7 @@ class RunData:
     postproc_ms: int = 0
     compile_errors: list[str] = field(default_factory=list)
     context: str = DEFAULT_CONTEXT
+    trial: int = 0
 
 
 @dataclass
@@ -107,6 +109,7 @@ def load_run_from_dict(d: dict[str, Any]) -> RunData:
         postproc_ms=timings.postproc_ms,
         compile_errors=metrics.compile_errors,
         context=result.context,
+        trial=result.trial,
     )
 
 
@@ -189,6 +192,24 @@ def group_by_context(runs: list[RunData]) -> dict[str, list[RunData]]:
     for run in runs:
         groups.setdefault(run.context, []).append(run)
     return groups
+
+
+def comparable_runs(runs: list[RunData]) -> tuple[list[RunData], list[str]]:
+    """Keep the runs that measure the model, on the same classes in every arm.
+
+    Returns them with the header lines that say what was left out.
+    """
+    notes = []
+    failures = sum(_is_environment_failure(r) for r in runs)
+    if failures:
+        notes.append(f"**Infrastructure failures left out:** {failures}")
+    if len(group_by_context(runs)) > 1:
+        classes, complete = _complete_classes(runs)
+        notes.append(
+            f"**Complete classes:** {len(complete)} of {len(classes)}. "
+            "Only they are compared: every arm and trial finished."
+        )
+    return [r for r in _paired_results(runs) if not _is_environment_failure(r)], notes
 
 
 def aggregate(runs: list[RunData]) -> AggregatedMetrics:
@@ -392,6 +413,8 @@ def render_report(runs: list[RunData]) -> str:
     if not runs:
         return "# Thesis Results Package\n\nNo benchmark data found.\n"
 
+    contexts = list(group_by_context(runs))
+    runs, notes = comparable_runs(runs)
     groups = group_by_context(runs)
     providers = sorted({(r.provider, r.model) for r in runs})
     lines = [
@@ -400,10 +423,13 @@ def render_report(runs: list[RunData]) -> str:
         f"**Generated:** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         f"**Provider/Model:** {'; '.join(f'{p}/{m}' for p, m in providers)}",
         f"**Dataset:** {len({r.dataset_id for r in runs})} projects, {len(runs)} total runs",
-        f"**Context:** {', '.join(groups)}",
+        f"**Context:** {', '.join(contexts)}",
+        *notes,
         "",
     ]
-    if len(groups) == 1:
+    if not runs:
+        return "\n".join([*lines, "No run can be compared."]) + "\n"
+    if len(contexts) == 1:
         return "\n".join(lines) + "\n" + _render_arm(runs)
 
     lines += [
@@ -622,7 +648,10 @@ def generate_thesis_report(
     print("╭──────────────────────────────────────────────╮")
     print("│  📊 Thesis Results Package v1                │")
     print("│                                              │")
-    for context, arm in group_by_context(runs).items():
+    compared, notes = comparable_runs(runs)
+    for note in notes:
+        print(f"│  {note.replace('*', '')}")
+    for context, arm in group_by_context(compared).items():
         agg = aggregate(arm)
         print(f"│  Context     : {context:<5}                      │")
         print(f"│  Projects    : {agg.total_projects:<5}                      │")

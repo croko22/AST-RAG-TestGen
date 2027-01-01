@@ -59,3 +59,38 @@ def test_a_report_with_one_arm_keeps_its_layout():
 
 def test_the_arm_of_a_single_arm_report_is_named():
     assert "**Context:** none" in _render(_run("none", "app-A", True))
+
+
+def _infrastructure_failure(context: str, dataset: str) -> dict:
+    run = _run(context, dataset, False)
+    run["metrics"]["failure_type"] = "environment_failure"
+    return run
+
+
+def test_the_arms_are_compared_only_on_complete_classes():
+    report = _render(
+        _run("none", "app-A", False),
+        _run("ast", "app-A", True),
+        _run("none", "app-B", True),
+        _infrastructure_failure("ast", "app-B"),
+        _run("none", "app-C", True),  # The ast arm never ran.
+    )
+
+    assert "**Complete classes:** 1 of 3" in report
+    assert "| none | 1 | 0 (0.0%) |" in report
+    assert "| ast | 1 | 1 (100.0%) |" in report
+    assert "| app | B |" not in report and "| app | C |" not in report
+
+
+def test_infrastructure_failures_are_not_model_failures_with_one_arm():
+    report = _render(_run(None, "app-A", True), _infrastructure_failure(None, "app-B"))
+
+    assert "| Compilation success | 1 / 1 (100.0%) |" in report
+    assert "**Infrastructure failures left out:** 1" in report
+
+
+def test_a_report_without_complete_classes_says_so():
+    report = _render(_run("none", "app-A", True), _infrastructure_failure("ast", "app-A"))
+
+    assert "**Complete classes:** 0 of 1" in report
+    assert "## 1. Executive Summary" not in report

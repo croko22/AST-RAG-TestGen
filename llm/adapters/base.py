@@ -33,6 +33,7 @@ class BaseLLMAdapter(ABC):
             config: Adapter configuration.
         """
         self.config = config
+        self.last_response: object = None  # Read for the evidence of a call
 
     @abstractmethod
     def generate_test(self, code_under_test: str, dependency_context: str) -> str:

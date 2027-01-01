@@ -74,6 +74,7 @@ class OpenRouterAdapter(BaseLLMAdapter):
             top_p=self.config.top_p,
             extra_body=routing,
         )
+        self.last_response = response
 
         # A call that breaks midway still arrives as HTTP 200, sometimes with part of the text.
         error = getattr(response, "error", None)

@@ -46,7 +46,7 @@ A pilot with one reply per class and arm, as in the [2027 plan](../../research/p
 
 Before paying:
 
-1. Run it on Linux. The benchmark timeout does not work on Windows ([#10](https://github.com/croko22/AST-RAG-TestGen/issues/10)), so every run there ends as an error before the call.
+1. Set `timeout_seconds` and `retry_count` if the defaults (300 s, no retry) do not fit the provider. See [timeouts](../../architecture/benchmark-mode-hardening.md#timeouts-and-infrastructure-failures).
 2. Prepare the project copies with the command below. The evaluation commands do not work on the original projects.
 3. Choose classes with dependencies. A class without them gets the same prompt in both arms, so the pair measures only chance. That is the case for **all 104 HumanEval-Java classes that MUTGEN used**, and for 3 of the 100 classes of context-before-after. The dry run counts them.
 
@@ -65,6 +65,25 @@ done
 ```
 
 Each run folder gets `system_prompt.txt` and `user_prompt.txt`, the exact messages. `prompts.csv` lists every prompt with its hash and `estimate.json` has the totals. The [`prompts.csv`](prompts.csv) here joins the six projects. On Windows, set `PYTHONUTF8=1`.
+
+## Evaluate again without paying
+
+To correct an evaluation command after a paid run, keep the output folder. The saved replies are
+evaluated again and no call is made, as long as the prompts did not change.
+
+1. Change `evaluation` in the manifest.
+2. In the output folder, rename every `result.json`. A run that keeps its `result.json` stops the
+   benchmark, because it was made with the old commands.
+
+   ```bash
+   for f in OUTPUT/run_*/result.json; do mv "$f" "${f%.json}.before-fix.json"; done
+   ```
+
+3. Run the same command again, with the same `--output`.
+
+Do not delete `call_*.json` or `reply_*.txt`: without them the model is asked again. The cost of
+the earlier calls stays in the new `result.json` under `calls`. A change to the class, the prompt,
+the model or the token limit asks the model again.
 
 ## Evaluation commands
 

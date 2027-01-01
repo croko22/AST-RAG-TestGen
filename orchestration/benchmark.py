@@ -36,7 +36,7 @@ def run_benchmark_mode(
     )
     from benchmark.planner import plan_runs
     from benchmark.reporter import build_report, export_thesis_metrics_csv
-    from benchmark.runner import execute_runs
+    from benchmark.runner import ResumeMismatchError, execute_runs
 
     output = get_output()
 
@@ -97,42 +97,50 @@ def run_benchmark_mode(
 
     output.print_info("\n[2/3] ⚙️ Executing runs...")
 
-    # Always execute all plans in a single call for stable semantics
-    # Use progress bar if rich is available
-    if output.use_rich and output.console:
-        from rich.progress import (
-            BarColumn,
-            Progress,
-            SpinnerColumn,
-            TextColumn,
-            TimeRemainingColumn,
-        )
+    try:
+        # Always execute all plans in a single call for stable semantics
+        # Use progress bar if rich is available
+        if output.use_rich and output.console:
+            from rich.progress import (
+                BarColumn,
+                Progress,
+                SpinnerColumn,
+                TextColumn,
+                TimeRemainingColumn,
+            )
 
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-            TimeRemainingColumn(),
-        ) as progress:
-            task = progress.add_task("Running benchmarks...", total=len(plans))
+            with Progress(
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+                TimeRemainingColumn(),
+            ) as progress:
+                task = progress.add_task("Running benchmarks...", total=len(plans))
 
+                results = execute_runs(
+                    plans,
+                    output_dir,
+                    dry_run=dry_run,
+                    eval_config=manifest.evaluation,
+                )
+                progress.update(task, advance=len(plans))
+        else:
             results = execute_runs(
                 plans,
                 output_dir,
                 dry_run=dry_run,
                 eval_config=manifest.evaluation,
             )
-            progress.update(task, advance=len(plans))
-    else:
-        results = execute_runs(
-            plans,
-            output_dir,
-            dry_run=dry_run,
-            eval_config=manifest.evaluation,
-        )
+    except ResumeMismatchError as e:
+        output.print_error(str(e))
+        return 1
 
     success_count = sum(1 for r in results if r.status == "ok")
+
+    reused_count = sum(1 for r in results if r.reused)
+    if reused_count:
+        output.print_info(f"    Reused from an earlier invocation: {reused_count}")
 
     if console:
         console.print(f"    Completed: [green]{success_count}/{len(results)}[/green] successful")
