@@ -177,6 +177,17 @@ Expected totals of files that compile, of 829: 196 as generated, 297 after the f
 
 The second script is not validated: nobody has checked its verdicts by hand. Its input `docs/benchmarks/error-causes/june-delivered.csv` is a reconstruction with the June 2026 code (commit `e0adca7`, limit of 10 dependencies), because the prompts were not saved. That code cut an unordered set, so the 10 types it kept are approximate.
 
+### Use the Results in a LaTeX Document
+
+Do not copy numbers by hand. This script writes each published result as a command, such as `\CompiledPct`, with the file and commit it comes from:
+
+```bash
+python scripts/export_numbers.py --output ../paper/numbers.tex
+python scripts/export_numbers.py --check ../paper/numbers.tex
+```
+
+Both read the last commit of `origin/main`, or the one given with `--ref`. `--check` writes nothing: it lists the values that changed and fails if there is any. Print them with `siunitx`, for example `\num{\CompiledPct}`.
+
 ### Expected Results
 
 The benchmark produces metrics for each project and model combination:
