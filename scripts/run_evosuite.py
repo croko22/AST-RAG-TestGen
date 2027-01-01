@@ -39,7 +39,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -88,6 +88,7 @@ DOWNLOADS = {
         "e4018284a707cbf7b76ac0daaaa8cfad256fb3282a4b0c1d8b2da2e8f3d14fcb",
     ),
 }
+JAVA_MAJOR = 55  # Class file version of Java 11.
 BUDGET = 150  # MUTGEN's budget per class, in seconds.
 MAX_JOBS = 6
 # Limits in seconds. They only stop a stalled process.
@@ -176,6 +177,39 @@ def project_subjects(listing: Path, sources: Path) -> list[Subject]:
     return subjects
 
 
+def _too_new(archive: zipfile.ZipFile, name: str) -> bool:
+    if not name.endswith(".class"):
+        return False
+    with archive.open(name) as entry:
+        return int.from_bytes(entry.read(8)[6:8], "big") > JAVA_MAJOR
+
+
+def readable_libraries(libraries: tuple[str, ...], folder: Path) -> tuple[str, ...]:
+    """Replace each jar that holds classes newer than Java 11 with a copy without them.
+
+    EvoSuite reads every class of the classpath and stops at one it cannot parse.
+    Java 11 cannot load those classes either.
+    """
+    result = []
+    for library in libraries:
+        if not library.endswith(".jar"):
+            result.append(library)
+            continue
+        with zipfile.ZipFile(library) as archive:
+            too_new = {name for name in archive.namelist() if _too_new(archive, name)}
+            if not too_new:
+                result.append(library)
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            copy = folder / Path(library).name
+            with zipfile.ZipFile(copy, "w") as target:
+                for info in archive.infolist():
+                    if info.filename not in too_new:
+                        target.writestr(info, archive.read(info))
+        result.append(str(copy))
+    return tuple(result)
+
+
 def verify(path: Path, sha256: str) -> None:
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != sha256:
@@ -231,6 +265,8 @@ def generate_command(java: Path, jar: Path, subject: Subject, seed: int, budget:
 
     ``use_separate_classloader`` only changes an annotation in the written test.
     With the default (true) JaCoCo cannot see the class and reports 0.
+    ``new_statistics`` only reports progress to the master process, which aborted
+    the whole run on some project classes.
     """
     classpath = os.pathsep.join([str(subject.classes), *subject.libraries])
     return [
@@ -245,6 +281,7 @@ def generate_command(java: Path, jar: Path, subject: Subject, seed: int, budget:
         str(seed),
         f"-Dsearch_budget={budget}",
         "-Duse_separate_classloader=false",
+        "-Dnew_statistics=false",
         "-Dtest_dir=tests",
         "-Dreport_dir=report",
     ]
@@ -436,6 +473,13 @@ def mutate(subject, test: str, folder: Path, tools: dict, env: dict, record: dic
         record["problem"] = "no_mutation_report"
 
 
+def _save(path: Path, value: dict) -> None:
+    """Write a whole file or none, so that a stopped run never leaves half a result."""
+    partial = path.with_suffix(".tmp")
+    partial.write_text(json.dumps(value), encoding="utf-8")
+    partial.replace(path)
+
+
 def run_one(subject: Subject, seed: int, budget: int, workdir: Path, tools: dict) -> dict:
     """Generate and measure one class with one seed, keeping what is already done."""
     folder = run_folder(workdir, subject, seed, budget)
@@ -447,7 +491,7 @@ def run_one(subject: Subject, seed: int, budget: int, workdir: Path, tools: dict
     if not marker.exists():
         shutil.rmtree(folder / "tests", ignore_errors=True)
         outcome = generate(subject, seed, budget, folder, tools)
-        marker.write_text(json.dumps(outcome), encoding="utf-8")
+        _save(marker, outcome)
     generation = json.loads(marker.read_text(encoding="utf-8"))
 
     record = dict.fromkeys(COLUMNS, "")
@@ -461,7 +505,7 @@ def run_one(subject: Subject, seed: int, budget: int, workdir: Path, tools: dict
     record["processed"] = "no" if generation["problem"] else "yes"
     if not generation["problem"]:
         evaluate(subject, folder, tools, record)
-    saved.write_text(json.dumps(record), encoding="utf-8")
+    _save(saved, record)
     return record
 
 
@@ -479,7 +523,13 @@ def run_all(jobs: list, budget: int, workdir: Path, tools: dict, jobs_at_once: i
             subject, seed = jobs[index]
             try:
                 rows[index] = future.result()
-            except (OSError, RuntimeError, subprocess.SubprocessError, ET.ParseError) as error:
+            except (
+                OSError,
+                RuntimeError,
+                ValueError,
+                subprocess.SubprocessError,
+                ET.ParseError,
+            ) as error:
                 print(f"{subject.id} seed {seed}: not measured. {error}", file=sys.stderr)
                 continue
             minutes = (time.monotonic() - start) / 60
@@ -610,6 +660,10 @@ def main(argv: list[str] | None = None) -> int:
         else project_subjects(args.classes, args.sources)
     )[: args.limit]
     tools = fetch(workdir)
+    subjects = [
+        replace(s, libraries=readable_libraries(s.libraries, workdir / "libraries" / s.project))
+        for s in subjects
+    ]
     jobs = [(subject, seed) for seed in args.seeds for subject in subjects]
     rows = run_all(jobs, args.budget, workdir, tools, args.jobs)
     if not rows:

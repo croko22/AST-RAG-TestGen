@@ -2,6 +2,7 @@
 
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,8 @@ def test_generate_command_fixes_budget_seed_and_annotation(tmp_path):
     assert "-Dsearch_budget=150" in command
     # Without it JaCoCo reports no coverage for the class.
     assert "-Duse_separate_classloader=false" in command
+    # Sending statistics to the master aborts the run on some classes.
+    assert "-Dnew_statistics=false" in command
     assert not any("algorithm" in part or "criterion" in part for part in command)
 
 
@@ -186,3 +189,23 @@ def test_humaneval_subjects_keep_the_paper_subset(tmp_path):
     [subject] = evo.humaneval_subjects(tmp_path)
 
     assert (subject.id, subject.class_name, subject.dataset) == ("id_0", "original.A", "humaneval")
+
+
+def jar(path: Path, **entries: int) -> str:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, major in entries.items():
+            archive.writestr(f"{name}.class", b"\xca\xfe\xba\xbe\0\0" + major.to_bytes(2, "big"))
+    return str(path)
+
+
+def test_classes_newer_than_java_11_are_left_out_of_a_copy(tmp_path):
+    new = jar(tmp_path / "new.jar", A=52, B=65)
+    old = jar(tmp_path / "old.jar", C=55)
+    before = Path(new).read_bytes()
+
+    copy, same = evo.readable_libraries((new, old), tmp_path / "copies")
+
+    assert zipfile.ZipFile(copy).namelist() == ["A.class"]
+    assert Path(copy).parent == tmp_path / "copies"
+    assert same == old
+    assert Path(new).read_bytes() == before
