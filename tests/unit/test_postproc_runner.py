@@ -51,8 +51,8 @@ def test_output_with_an_undecodable_byte_is_not_lost(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = _runner.run_command(f'"{sys.executable}" "{script}"', tmp_path)
+    result = _runner.run_process_tree([sys.executable, str(script)], cwd=tmp_path, timeout=60)
 
-    assert result.success
+    assert result.returncode == 0
     assert "[ERROR] Test.run:85" in result.stdout
     assert "boom" in result.stdout
