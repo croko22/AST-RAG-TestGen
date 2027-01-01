@@ -1,6 +1,6 @@
 # Results by model and prompt
 
-**On the 70 classes where both exist, the human tests detect 73.3% of the mutants and the generated tests 57.8%. Line and method coverage are closer: 81.6% against 74.8%, and 80.4% against 79.4%.** But only 196 of the 829 generated tests compile, and these averages leave out the rest.
+**On the same classes, the human tests detect 73.3% of the mutants and the generated tests 57.8% (62 classes). Line and method coverage are closer: 81.6% against 74.8%, and 80.4% against 79.4% (69 classes).** But only 196 of the 829 generated tests compile, and these averages leave out the rest.
 
 | Tests | Model | Prompt | Compile % | Branch % | Line % | Method % | Mutation % |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
