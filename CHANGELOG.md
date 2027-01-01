@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   format, missing imports, and removal of the test methods with errors
 - Add `scripts/classify_compile_errors.py`, which checks whether the June 2026 prompt contained the
   declaration behind each remaining compile error. Nobody has checked its verdicts by hand yet
+- Add `scripts/export_numbers.py`, which writes the published results as LaTeX commands and checks
+  whether a document still has the current values
 - Add the 2027 research plan
 - Add `scripts/context_experiment.py`, which compares no context, the June 2026 context and the current one
 - Use only the hosts in `OPENROUTER_PROVIDER_ORDER`, which was read and then ignored, and report
