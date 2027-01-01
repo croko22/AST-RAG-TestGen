@@ -216,9 +216,11 @@ def test_context_of_a_small_project(tmp_path):
 
     assert context == dedent(
         """\
+        ## Public Methods of the Class Under Test
         // MÉTODOS PÚBLICOS DE Service (usa SOLO estos en los tests):
 
 
+        ## Dependency Context
         // Store
         package app;
 

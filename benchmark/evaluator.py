@@ -178,6 +178,8 @@ def evaluate_test_file(
         module_path = temp_path / target.module
         staged_test = stage_test_file(test_path, module_path)
         work_dir = build_dir(temp_path, target)
+        test_sources = module_path / "src" / "test" / "java"
+        test_class = ".".join(staged_test.relative_to(test_sources).with_suffix("").parts)
 
         if commands.compile_cmd is not None:
             compile_result = run_command(commands.compile_cmd, work_dir)
@@ -215,8 +217,6 @@ def evaluate_test_file(
                 )
                 result.failure_errors = test_errors
                 return result
-            test_sources = module_path / "src" / "test" / "java"
-            test_class = ".".join(staged_test.relative_to(test_sources).with_suffix("").parts)
             if (
                 is_maven
                 and runs_maven(commands.test_cmd)
@@ -243,8 +243,9 @@ def evaluate_test_file(
             result.coverage = CoverageOutcome(reason="coverage_cmd_not_configured")
 
         if commands.run_pit or commands.pit_cmd:
-            if commands.pit_cmd:
-                run_command(commands.pit_cmd, work_dir)
+            pit_cmd = _select_pit_target(commands.pit_cmd, target.class_name, test_class)
+            if pit_cmd:
+                run_command(pit_cmd, work_dir)
             pit_report_dir = module_path / (commands.pit_path or "target/pit-reports")
             pit_data = parse_pit_report(str(pit_report_dir), class_name=target.class_name)
             if pit_data is not None:
@@ -302,6 +303,13 @@ def evaluate_run(
         java_file=java_file,
         generation_result=generation_result,
     ).to_metrics()
+
+
+def _select_pit_target(command: str | None, class_name: str | None, test_class: str) -> str | None:
+    """Fill ``{class}`` and ``{test}``. Without a class, PIT would mutate the whole project."""
+    if command is None or ("{class}" in command and class_name is None):
+        return None
+    return command.replace("{class}", class_name or "").replace("{test}", test_class)
 
 
 def _compile_failure(combined_output: str) -> tuple[list[str], str]:

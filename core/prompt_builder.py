@@ -15,6 +15,9 @@ from core.parsing.outline import format_declarations, public_methods
 ContextArm = Literal["none", "ast"]
 DEFAULT_CONTEXT: ContextArm = "ast"
 
+PUBLIC_METHODS_HEADING = "## Public Methods of the Class Under Test"
+DEPENDENCY_HEADING = "## Dependency Context"
+
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_CONTEXT_TOKENS = 4000
 DependencyFormatter = Callable[[ParsedJavaClass], str]
@@ -41,6 +44,9 @@ def build_prompt(
     public methods, which both arms share. Text that comes from other project
     files is an error there, not something to drop silently.
 
+    The second text has its own headings. "Dependency Context" appears only when
+    something from other project files follows it.
+
     Returns:
         Tuple of (code_under_test, dependency_context)
     """
@@ -57,11 +63,11 @@ def build_prompt(
         if given:
             raise ValueError(f"The none context cannot include {', '.join(given)}")
 
-    dependency_context = _build_dependency_context(
-        dependencies, max_dependencies, format_dependency
-    )
+    declarations = _build_dependency_context(dependencies, max_dependencies, format_dependency)
     public_methods_context = _build_public_methods_context(parsed_class)
-    dependency_context = public_methods_context + "\n" + dependency_context
+    dependency_context = f"{PUBLIC_METHODS_HEADING}\n{public_methods_context}\n"
+    if declarations or rag_context:
+        dependency_context += f"{DEPENDENCY_HEADING}\n{declarations}"
 
     if rag_context:
         rag_section = _format_rag_context(rag_context)
