@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from postproc import _runner
 
 
@@ -38,3 +41,18 @@ def test_run_command_resolves_plain_commands_without_shell_operators(tmp_path):
 
     assert result.success
     assert "hello" in result.stdout.lower()
+
+
+def test_output_with_an_undecodable_byte_is_not_lost(tmp_path: Path) -> None:
+    """Maven prints bytes such as a cp1252 ``»``; one must not drop the whole output."""
+    script = tmp_path / "emit.py"
+    script.write_text(
+        "import sys\nsys.stdout.buffer.write(b'[ERROR] Test.run:85 \\xbb \\x81 boom\\n')\n",
+        encoding="utf-8",
+    )
+
+    result = _runner.run_command(f'"{sys.executable}" "{script}"', tmp_path)
+
+    assert result.success
+    assert "[ERROR] Test.run:85" in result.stdout
+    assert "boom" in result.stdout

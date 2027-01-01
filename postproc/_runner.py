@@ -76,6 +76,8 @@ def run_process_tree(
         stdout=subprocess.PIPE,
         stderr=stderr,
         text=True,
+        # One byte the locale cannot decode must not drop the whole output.
+        errors="replace",
         start_new_session=not windows,
         # Suspended until it is in the job, so no child can start outside it.
         creationflags=_CREATE_SUSPENDED if windows else 0,
